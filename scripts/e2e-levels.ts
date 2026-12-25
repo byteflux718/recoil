@@ -347,6 +347,28 @@ async function settings(): Promise<void> {
   await m.waitForTimeout(100);
   const hurt = await buzz();
   check('受傷會震，平常開槍不震', shots.length === 0 && hurt.length === 1, { 開槍: shots, 受傷: hurt });
+  // 護送關：敵彈真的打中貨艙
+  await m.evaluate(() => {
+    localStorage.setItem('keep', localStorage.getItem('recoil.data')!);
+    const all = JSON.parse(localStorage.getItem('recoil.data')!);
+    all.levels['w1-7'] = { stars: [true, false, false], bestTime: 9, tries: 1 };
+    localStorage.setItem('recoil.data', JSON.stringify(all));
+  });
+  await m.reload();
+  await m.evaluate(() => { const g = (window as G).__recoil; g.startLevel('w1-8'); });
+  await phaseIs(m, 'playing');
+  await buzz();
+  await m.waitForTimeout(400);
+  await m.evaluate(() => { const w = (window as G).__recoil.world; const q = w.course.cargo; w.enemyShots.push({ x: q.x, y: q.y, px: q.x, py: q.y, vx: 0, vy: 0, r: 7, dead: false, age: 1 }); });
+  await m.waitForFunction(() => (window as G).__recoil.status.cargo.hp === 5);
+  await m.waitForTimeout(80);
+  const crate = await buzz();
+  check('貨艙受傷會震，和自己受傷的震法不同', crate.length === 1 && crate[0]!.length === 3, crate);
+  await m.evaluate(() => localStorage.setItem('recoil.data', localStorage.getItem('keep')!));
+  await m.reload();
+  await m.tap('#start');
+  await phaseIs(m, 'playing');
+  await m.waitForTimeout(400);
   await m.tap('#pause');
   await m.tap('#p-settings');
   check('支援的手機說明什麼時候會震', (await m.textContent('#set-haptics-n'))!.includes('受傷'));

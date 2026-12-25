@@ -1,5 +1,5 @@
 // 整套關卡的瀏覽器檢查。由 e2e.ts 載入。
-//   campaign <touch|mouse> [自動玩家種子]  （SKILL=普通 可換程度） 全新玩家從第 1 關一路打到第 10 關：真的滑鼠或觸控、正常速度、正常血量，只從 #debug 讀狀態
+//   campaign <touch|mouse> [自動玩家種子]  （SKILL=普通 換程度，SIZE=390x664 換螢幕，LAST=2 只打到第 2 關） 全新玩家從第 1 關一路打到第 10 關：真的滑鼠或觸控、正常速度、正常血量，只從 #debug 讀狀態
 //   levels-fit                              十關在各種螢幕大小下，資訊、按鈕、提示都不蓋到場地
 //   trial <正式版.html>                      正式版和這一版放在同一個網域，存檔互不影響
 import { createServer } from 'node:http';
@@ -95,15 +95,18 @@ async function play(p: Page, cdp: CDPSession, touchMode: boolean, seed: number, 
 async function campaign(input: string, seed: number): Promise<void> {
   const touchMode = input === 'touch';
   const press = (sel: string) => (touchMode ? p.tap(sel) : p.click(sel));
-  const p = await open({ ...(touchMode ? PORTRAIT : DESKTOP), isNew: true }, 'debug');
+  const [width, height] = (process.env.SIZE ?? '').split('x').map(Number);
+  const until = Number(process.env.LAST ?? LEVELS.length);
+  const tag = `${input}${process.env.SIZE ? `-${process.env.SIZE}` : ''}`;
+  const p = await open({ ...(touchMode ? PORTRAIT : DESKTOP), ...(width && height ? { viewport: { width, height } } : {}), isNew: true }, 'debug');
   const cdp = await p.context().newCDPSession(p);
   const first = await read(p);
   check('全新玩家直接在第 1 關，等第一槍', first.phase === 'playing' && first.w.course.level.id === 'w1-1' && first.w.t === 0);
   const rows: string[] = [];
   const from = Date.now();
   let game = 0;
-  for (const l of LEVELS) {
-    const name = `play-${input}-${String(l.no).padStart(2, '0')}`;
+  for (const l of LEVELS.slice(0, until)) {
+    const name = `play-${tag}-${String(l.no).padStart(2, '0')}`;
     let r: Played;
     let tries = 0;
     do {
@@ -123,6 +126,7 @@ async function campaign(input: string, seed: number): Promise<void> {
     if (l.no === 1 || l.no === 10) await shot(p, `${name}-win`);
     const rec = (await saved(p)).levels[l.id];
     check(`第 ${l.no} 關存檔`, rec.stars[0] === true && rec.tries === tries, rec);
+    if (l.no === until && until < LEVELS.length) return;
     const next = LEVELS[l.no];
     if (!next) {
       check('最後一關的按鈕是回地圖', (await p.textContent('#v-main')) === '回地圖');
@@ -139,13 +143,13 @@ async function campaign(input: string, seed: number): Promise<void> {
     await phaseIs(p, 'brief', 3000);
     check(`接到第 ${next.no} 關的開始前`, (await p.textContent('#brief-h')) === next.name);
     await p.waitForTimeout(250);
-    await shot(p, `play-${input}-${String(next.no).padStart(2, '0')}-brief`);
+    await shot(p, `play-${tag}-${String(next.no).padStart(2, '0')}-brief`);
     await press('#b-start');
     await phaseIs(p, 'playing', 3000);
   }
   await phaseIs(p, 'map', 5000);
   await p.waitForTimeout(400);
-  await shot(p, `play-${input}-end-map`);
+  await shot(p, `play-${tag}-end-map`);
   const s = await saved(p);
   check('十關都過了，地圖和存檔一致', LEVELS.every((l) => s.levels[l.id]?.stars[0]) && (await p.locator('.node.locked').count()) === 0, { 星星: await p.textContent('#map-stars'), 遊戲秒數: Math.round(game), 實際秒數: Math.round((Date.now() - from) / 1000) });
 }

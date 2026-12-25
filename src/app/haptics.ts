@@ -27,7 +27,7 @@ export class Haptics {
   }
   /** 設定畫面的說明 */
   static get note(): string {
-    if (Haptics.supported) return '重擊、受傷、貨艙受傷、擊破頭目時震一下';
+    if (Haptics.supported) return '重擊、受傷、擊破頭目時震一下';
     const apple = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
     return apple ? 'iPhone 和 iPad 的瀏覽器不支援震動' : '這台裝置或瀏覽器不支援震動';
   }
