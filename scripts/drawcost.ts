@@ -56,12 +56,11 @@ for (const [name, view] of [
       return all.sort((a, b) => a - b)[n >> 1]!;
     };
     // 等素材都備妥、背景淡入完，才量平常的成本
-    for (let i = 0; i < 2000 && r.space && !r.space.shows(w.wave); i++) run(1);
+    for (let i = 0; i < 2000 && r.settled && !r.settled(w); i++) run(1);
     for (let i = 0; i < 25; i++) {
       time += 0.08;
       run(1);
     }
-    for (let i = 0; i < 1500; i++) r.warm?.(w);
     run(15);
     const base = run(30);
     const res: Record<string, number> = { 全部: +base.toFixed(1), 粒子: fx.particleCount(), 煙: fx.puffs?.length ?? 0, 殘骸: fx.debris?.length ?? 0 };
@@ -76,9 +75,12 @@ for (const [name, view] of [
       res[label] = +(base - t).toFixed(1);
     };
     for (const k of Object.getOwnPropertyNames(Object.getPrototypeOf(r))) if (/^draw./.test(k)) off(r, k);
-    if (r.space) off(r.space, 'draw', '背景');
-    if (r.hole) off(r.hole, 'lens', '透鏡');
-    off(fx.grid, 'draw', '格線或塵');
+    for (const [k, label] of [['back', '背景'], ['troupe', '小敵人'], ['boss', '頭目']] as const) if (r[k]?.draw) off(r[k], 'draw', label);
+    off(fx.grid, 'draw', '格線');
+    // 頭目波比平常波多花多少（主要是整片放射線）
+    w.wave = 3;
+    for (let i = 0; i < 40; i++) run(1);
+    res.頭目波放射線 = +(base - run(16)).toFixed(1);
     return res;
   }, layers === 'layers');
   console.log(name, JSON.stringify(out));

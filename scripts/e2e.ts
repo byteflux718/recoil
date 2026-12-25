@@ -1,6 +1,6 @@
 // 用真的瀏覽器玩打包後的單一檔案（用真實滑鼠和觸控輸入，狀態從 #debug 讀）。
 // 用法：npm run e2e -- <desktop|mobile|boss|perf|daily|share|ships|full|hints|feel>，截圖存到 artifacts/。
-import { cardLayout, check, endWave, finish, open, phaseIs, shot, state } from './browser.ts';
+import { cardLayout, check, endWave, finish, open, phaseIs, shot, shotLog, state, unwatchShots, watchShots } from './browser.ts';
 
 const part = process.argv[2] ?? 'desktop';
 if (['daily', 'share', 'ships', 'full', 'hints', 'feel'].includes(part)) await import('./e2e-v3.ts');
@@ -61,11 +61,16 @@ else if (part === 'desktop') {
   await endWave(p);
   await phaseIs(p, 'picking');
   const third = (await state(p)).offer[2];
-  await p.waitForTimeout(350);
+  await p.waitForSelector('#cards.armed');
+  await watchShots(p);
   await p.keyboard.press('3');
-  await p.waitForTimeout(400);
+  // 左鍵從選卡前就一直按著，這裡完全不再碰滑鼠：要自己連開四槍，而且真的把船推動
+  await p.waitForFunction(() => (window as any).log.shots.length >= 4, undefined, { timeout: 15000 }).catch(() => {});
   s = await state(p);
-  check('鍵盤 3 選卡，按著的連射不中斷', s.picked[1] === third && Math.hypot(s.vx, s.vy) > 60, s.picked);
+  const held = await shotLog(p);
+  await unwatchShots(p);
+  const gaps = held.shots.slice(1).map((t, i) => t - held.shots[i]!);
+  check('鍵盤 3 選卡，按著的連射不中斷', s.phase === 'playing' && s.picked[1] === third && held.shots.length >= 4 && Math.max(...gaps) < held.interval * 1.5 && held.peak > 60, { 強化: s.picked, 槍數: held.shots.length, 最長間隔: Math.max(...gaps).toFixed(3), 最高速度: Math.round(held.peak) });
   check('畫面上看得到兩個強化', (await p.locator('#build .chip').count()) === new Set(s.picked).size);
 
   if (s.phase === 'playing') {

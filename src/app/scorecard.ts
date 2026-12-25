@@ -1,7 +1,8 @@
-import { drawHull, drawJets } from '../render/hulls.ts';
+import { drawHull } from '../render/hulls.ts';
 import { drawIcon } from '../render/icons.ts';
-import { COLOR, ENEMY_COLOR } from '../render/palette.ts';
-import { postcard } from '../render/space.ts';
+import { fill, line, pill, star } from '../render/ink.ts';
+import { COLOR, FOE, OUT, WHITE } from '../render/palette.ts';
+import { postcard } from '../render/scenery.ts';
 import type { ShipId } from '../sim/ships.ts';
 import { UPGRADE_IDS, type Upgrades } from '../sim/upgrades.ts';
 import { CARDS } from './cards.ts';
@@ -41,115 +42,105 @@ export function drawScoreCard(r: RunSummary): HTMLCanvasElement {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = SIZE;
   const c = canvas.getContext('2d')!;
-  const text = (s: string, x: number, y: number, size: number, color: string, align: CanvasTextAlign = 'left', weight = 800, maxW = 960) => {
+  /** 有墨線的字，o 是線寬；太寬就縮小 */
+  const text = (s: string, x: number, y: number, size: number, color: string, align: CanvasTextAlign = 'left', o = size * 0.13, maxW = 940, weight = 900) => {
     c.textAlign = align;
-    c.fillStyle = color;
     c.font = `${weight} ${size}px ${FONT}`;
     const w = c.measureText(s).width;
     if (w > maxW) c.font = `${weight} ${Math.floor((size * maxW) / w)}px ${FONT}`;
+    if (o > 0) {
+      c.strokeStyle = OUT;
+      c.lineWidth = o * 2;
+      c.strokeText(s, x, y);
+    }
+    c.fillStyle = color;
     c.fillText(s, x, y);
   };
-  // 字浮在背景上：下方一道深色厚邊，不用光暈
-  const raised = (depth: number, draw: () => void) => {
+  const tilt = (x: number, y: number, a: number, draw: () => void) => {
     c.save();
-    c.shadowColor = '#02040a';
-    c.shadowOffsetY = depth;
-    c.shadowBlur = depth * 0.6;
+    c.translate(x, y);
+    c.rotate(a);
     draw();
     c.restore();
   };
-  /** 和遊戲裡一樣的切角金屬板 */
-  const plate = (x: number, y: number, w: number, h: number, cut: number, fill: string, line: string) => {
-    c.beginPath();
-    c.moveTo(x + cut, y);
-    c.lineTo(x + w, y);
-    c.lineTo(x + w, y + h - cut);
-    c.lineTo(x + w - cut, y + h);
-    c.lineTo(x, y + h);
-    c.lineTo(x, y + cut);
-    c.closePath();
-    c.fillStyle = fill;
-    c.fill();
-    c.strokeStyle = line;
-    c.lineWidth = 3;
-    c.stroke();
+  /** 粗墨線的圓角板，下緣一道硬邊陰影 */
+  const plate = (x: number, y: number, w: number, h: number, r: number, color: string, low: string) => {
+    const p = pill(x, y, w, h, r);
+    line(c, p, OUT, 20);
+    fill(c, p, low);
+    fill(c, pill(x, y, w, h - 12, r), color);
   };
 
-  c.drawImage(postcard(SIZE, r.wave), 0, 0);
-  // 場地邊框和護角
-  c.strokeStyle = COLOR.rail;
-  c.lineWidth = 20;
-  c.strokeRect(14, 14, SIZE - 28, SIZE - 28);
-  c.strokeStyle = COLOR.railLight;
-  c.lineWidth = 4;
-  c.strokeRect(26, 26, SIZE - 52, SIZE - 52);
-  c.strokeStyle = '#d3dce6';
-  c.lineWidth = 14;
-  c.beginPath();
-  for (const [x, y, dx, dy] of [[15, 15, 1, 1], [SIZE - 15, 15, -1, 1], [SIZE - 15, SIZE - 15, -1, -1], [15, SIZE - 15, 1, -1]] as const) {
-    c.moveTo(x + dx * 96, y);
-    c.lineTo(x, y);
-    c.lineTo(x, y + dy * 96);
-  }
-  c.stroke();
-
-  // 標題列
+  c.lineJoin = c.lineCap = 'round';
   c.textBaseline = 'alphabetic';
-  raised(7, () => text('後座力', 60, 142, 92, COLOR.text, 'left', 900));
+  c.drawImage(postcard(SIZE, r.wave), 0, 0);
+
+  // 分數後面的漫畫爆炸
+  const jag = (i: number) => 0.86 + 0.2 * Math.abs(Math.sin(i * 2.3));
+  const wide = (k: number) => {
+    const p = new Path2D();
+    p.addPath(star(18, 262 * k, 356 * k, 0.08, jag), new DOMMatrix([1.52, 0, 0, 0.62, SIZE / 2, 312]));
+    return p;
+  };
+  line(c, wide(1), OUT, 26);
+  fill(c, wide(1), COLOR.pop);
+  fill(c, wide(0.86), '#6a56e0');
+
+  // 場地邊框
+  const frame = pill(24, 24, SIZE - 48, SIZE - 48, 44);
+  const outside = new Path2D();
+  outside.rect(0, 0, SIZE, SIZE);
+  outside.addPath(frame);
+  c.fillStyle = OUT;
+  c.fill(outside, 'evenodd');
+  line(c, frame, OUT, 30);
+  line(c, frame, COLOR.pop, 10);
+
+  // 標題列：三個字和開始畫面一樣歪
+  [...'後座力'].forEach((ch, i) => tilt(110 + i * 92, 112, [-0.12, 0.07, -0.05][i]!, () => text(ch, 0, 34, 94, i === 2 ? COLOR.ship : COLOR.pop, 'center', 11)));
   if (r.date) {
-    text('每日挑戰', SIZE - 60, 98, 46, COLOR.shard, 'right');
-    text(r.date, SIZE - 60, 152, 46, COLOR.text, 'right');
-  } else text('一般模式', SIZE - 60, 134, 46, '#b9c8ea', 'right');
+    text('每日挑戰', SIZE - 62, 100, 46, COLOR.shard, 'right');
+    text(r.date, SIZE - 62, 154, 46, WHITE, 'right');
+  } else text('一般模式', SIZE - 62, 130, 46, WHITE, 'right');
 
-  // 分數
-  raised(14, () => text(num(r.score), SIZE / 2, 402, 262, '#f6f9fc', 'center', 900, 950));
+  tilt(SIZE / 2, 312, -0.035, () => text(num(r.score), 0, 80, 230, WHITE, 'center', 17, 800));
 
-  // 船
-  c.save();
-  c.translate(205, 600);
-  c.rotate(-0.42);
-  c.scale(5.4, 5.4);
-  drawJets(c, r.ship, 5.4);
-  drawHull(c, r.ship, 5.4, -0.42);
-  c.restore();
-  text(SHIP_TEXT[r.ship].name, 225, 752, 50, COLOR.text, 'center');
+  // 船正在開火，往左下衝
+  tilt(206, 596, -0.42, () => {
+    c.scale(5.2, 5.2);
+    drawHull(c, r.ship, true);
+  });
+  text(SHIP_TEXT[r.ship].name, 196, 792, 52, WHITE, 'center');
 
   // 三個數字
-  plate(392, 508, 650, 214, 26, '#0a1120d0', '#3b4b66');
+  plate(420, 536, 600, 208, 36, '#40339a', '#31277a');
   const stat = (x: number, value: string, label: string, color: string) => {
-    text(value, x, 632, 124, color, 'center', 900, 210);
-    text(label, x, 700, 42, '#b9c8ea', 'center', 700);
+    text(value, x, 656, 118, color, 'center', 11, 176);
+    text(label, x, 716, 40, WHITE, 'center', 5);
   };
-  stat(500, String(r.wave), '到達波數', COLOR.text);
+  stat(522, String(r.wave), '到達波數', COLOR.pop);
   stat(720, String(r.combo), '最高連擊', COLOR.shard);
-  stat(935, String(r.bosses), '打倒頭目', r.bosses > 0 ? ENEMY_COLOR.boss : '#8496c4');
+  stat(918, String(r.bosses), '打倒頭目', r.bosses > 0 ? FOE.boss[0] : '#b9aef0');
 
   // 強化
   const have = UPGRADE_IDS.filter((id) => r.upgrades[id] > 0);
-  const cell = 92;
-  const x0 = SIZE / 2 - ((have.length - 1) * (cell + 6)) / 2;
+  const gap = 98;
+  const x0 = SIZE / 2 - ((have.length - 1) * gap) / 2;
   have.forEach((id, i) => {
-    const x = x0 + i * (cell + 6);
-    plate(x - cell / 2, 806, cell, cell, 14, '#131d2f', '#3b4b66');
+    const x = x0 + i * gap;
+    plate(x - 41, 822, 82, 82, 18, '#6a56e0', '#4f3dbb');
     c.save();
-    c.translate(x - 36, 816);
-    c.scale(3, 3);
-    c.strokeStyle = COLOR.text;
+    c.translate(x - 34, 827);
+    c.scale(2.85, 2.85);
+    c.strokeStyle = WHITE;
     c.lineWidth = 2.1;
-    c.lineJoin = c.lineCap = 'round';
     drawIcon(c, id, CARDS[id].icon);
     c.restore();
-    if (r.upgrades[id] > 1) {
-      c.fillStyle = COLOR.shard;
-      c.beginPath();
-      c.arc(x + cell / 2 - 10, 806 + cell - 8, 20, 0, 7);
-      c.fill();
-      text(String(r.upgrades[id]), x + cell / 2 - 10, 806 + cell + 4, 32, '#04222a', 'center', 900);
-    }
+    if (r.upgrades[id] > 1) text(String(r.upgrades[id]), x + 34, 914, 42, COLOR.shard, 'center', 7);
   });
-  if (have.length === 0) text('還沒拿到強化', SIZE / 2, 868, 42, '#8496c4', 'center', 700);
+  if (have.length === 0) text('還沒拿到強化', SIZE / 2, 878, 42, WHITE, 'center');
 
-  text(SITE.replace('https://', '').replace(/\/$/, ''), 60, 1012, 42, '#8fe9f7', 'left', 700);
-  text(r.device, SIZE - 60, 1012, 42, '#b9c8ea', 'right', 700);
+  text(SITE.replace('https://', '').replace(/\/$/, ''), 62, 1006, 42, COLOR.ship, 'left', 6);
+  text(r.device, SIZE - 62, 1006, 42, WHITE, 'right', 6);
   return canvas;
 }

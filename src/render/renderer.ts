@@ -1,18 +1,19 @@
-import { BOSS, GUNNER, HEAVY, SPAWN, SPLITTER, WAVE } from '../sim/config.ts';
+import { BOSS, GUNNER, HEAVY, SPAWN, SPLITTER } from '../sim/config.ts';
 import { clamp, lerp } from '../sim/rules.ts';
-import type { Enemy, World } from '../sim/types.ts';
+import type { World } from '../sim/types.ts';
 import { forecast, ramSpeedNow } from '../sim/handling.ts';
-import { Painter } from './bake.ts';
-import { BlackHole } from './blackhole.ts';
+import { boing, CALM, drawFoe, drawShip, Troupe, wire } from './acting.ts';
+import { BossActor, drawBossFall, FALL } from './boss.ts';
+import { ART, COMMON, drawBoom, drawBullet, shipSet, type ArtId, type ShipFace, type Wear } from './cast.ts';
 import type { Effects } from './effects.ts';
-import { FxArt, type ArtId } from './fx-art.ts';
-import { warmIcons } from './icons.ts';
-import { Kit, SHIP_MODELS } from './models.ts';
-import { COLOR, ENEMY_COLOR } from './palette.ts';
-import { Space } from './space.ts';
+import { disc, fill, line, P, sheet, Sheet, squash, stamp, star, TAU, type G, type Sprite } from './ink.ts';
+import { COLOR, FOE, OUT, WHITE } from './palette.ts';
+import { Backdrop, drawBossRays, isBossWave } from './scenery.ts';
 
-const TAU = Math.PI * 2;
 const MARGIN = 8;
+const FONT = '"PingFang TC", "Noto Sans TC", "Noto Sans CJK TC", "Microsoft JhengHei", system-ui, sans-serif';
+/** 敵彈的刺每 1/7 圈就重複，轉這幾格就夠 */
+const TURNS = 6;
 
 export interface Insets {
   top: number; right: number; bottom: number; left: number;
@@ -26,26 +27,32 @@ export interface FrameOptions {
   time: number;
 }
 
-/** 敵人姿勢的記憶：砲手開火後的砲管後退，只給畫面用 */
-interface Pose {
-  aiming: boolean;
-  kick: number;
-  open: number;
-}
+/** 船畫得比碰撞圈大一點，手機上才認得出來；船身仍貼著碰撞圈 */
+const SHIP_SIZE = 1.12;
+/** 彗星子彈的三層外形（墨線、青色、白芯），朝右的 x、y 依序排 */
+const BOLT = [
+  [[-25, 0, -10, -7.4, 3, -7.4, 9, -5.8, 12.4, 0, 9, 5.8, 3, 7.4, -10, 7.4], OUT],
+  [[-20, 0, -9, -5, 2.5, -5, 7.5, -3.6, 10, 0, 7.5, 3.6, 2.5, 5, -9, 5], COLOR.ship],
+  [[-5.4, 0, -4, -2, 5, -2, 6.8, 0, 5, 2, -4, 2], WHITE],
+] as const;
+const HOLE = star(11, 24, 37, 0, (i) => 0.86 + 0.28 * Math.sin(i * 2.4));
+const BANG = 'M-7 -22H7L4 5H-4ZM-5 14A5 5 0 1 0 5 14A5 5 0 1 0 -5 14Z';
 
 /** 把世界畫到畫布上。只讀狀態，不修改遊戲。素材的做法見 docs/ART.md。 */
 export class Renderer {
-  private ctx: CanvasRenderingContext2D;
-  private pen: Painter;
-  private kit = new Kit(2);
-  private art = new FxArt(2);
-  private space = new Space();
-  private hole = new BlackHole();
-  private poses = new WeakMap<Enemy, Pose>();
+  private ctx: G;
+  private art = new Sheet<ArtId>(2, ART);
+  private back = new Backdrop();
+  private troupe = new Troupe();
+  private boss = new BossActor();
+  /** 敵彈各個角度排成一條，直接對齊像素貼上 */
+  private pearls: HTMLCanvasElement | null = null;
+  private pearlK = 0;
+  private words = new Map<string, Sprite>();
   private last = 0;
   private dt = 0;
-  private beat = 0;
-  /** 素材最多烘焙到一單位幾像素 */
+  private aim = 0;
+  /** 貼圖最多畫到一單位幾像素 */
   maxBake = 3.4;
   private cssW = 1;
   private cssH = 1;
@@ -67,16 +74,17 @@ export class Renderer {
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d', { alpha: false })!;
-    this.pen = new Painter(this.ctx);
   }
 
-  /** 縮放變很多才重新烘焙；掉幀時降低解析度就直接縮小現有的 */
+  /** 縮放變很多才重畫貼圖；掉幀時降低解析度就直接縮小現有的 */
   private bake(): void {
-    const s = clamp(this.dpr * this.scale * 1.15, 1.2, this.maxBake);
-    if (s < this.kit.s * 1.2 && s > this.kit.s * 0.45) return;
-    this.kit = new Kit(s);
-    this.art = new FxArt(s);
-    this.hole = new BlackHole();
+    const s = clamp(this.dpr * this.scale * 1.1, 1.2, this.maxBake);
+    if (s > this.art.s * 1.2 || s < this.art.s * 0.45) this.art = new Sheet<ArtId>(s, ART);
+    this.art.pixel = this.dpr * this.scale;
+  }
+  /** 這一波要用的東西都畫好了 */
+  settled(world: World): boolean {
+    return this.back.shows(world.wave) && !this.art.warm([...shipSet(world.ship), ...COMMON]);
   }
 
   /** 依視窗大小決定場地。小螢幕看到的場地較小，物件才不會縮到看不清楚。 */
@@ -127,46 +135,36 @@ export class Renderer {
     return this.flip ? Math.PI / 2 - a : a;
   }
 
-  private glow(color: string, x: number, y: number, r: number, alpha: number): void {
-    this.ctx.globalAlpha = alpha;
-    this.ctx.drawImage(this.art.halo(color), x - r, y - r, r * 2, r * 2);
-    this.ctx.globalAlpha = 1;
+  /** 之後的座標都是場地座標。直向的每日挑戰把 x、y 對調 */
+  private toField(ox = 0, oy = 0): void {
+    const k = this.dpr * this.scale;
+    const x = (this.offX + ox) * this.dpr;
+    const y = (this.offY + oy) * this.dpr;
+    if (this.flip) this.ctx.setTransform(0, k, k, 0, x, y);
+    else this.ctx.setTransform(k, 0, 0, k, x, y);
   }
-
-  /** 在 (x,y) 朝 rot 貼一張小圖 */
-  private stamp(id: ArtId, x: number, y: number, rot: number, sx = 1, sy = sx): void {
-    const p = this.art.stamp(id);
-    this.pen.at(x, y, rot, sx, sy);
-    this.ctx.drawImage(p.c, p.x, p.y, p.w, p.h);
+  /** 在 (x,y) 畫不能跟著座標對調的東西：文字和驚嘆號 */
+  private upright(x: number, y: number, f: () => void): void {
+    this.ctx.save();
+    this.ctx.translate(x, y);
+    if (this.flip) this.ctx.transform(0, 1, 1, 0, 0, 0);
+    f();
+    this.ctx.restore();
   }
-
-  /**
-   * 把還沒用到的素材先算好，每個畫面只花一點點時間，才不會在戰鬥中頓一下。
-   * 順序：這艘船和敵人、火花、強化圖示、下一波的景、頭目。
-   */
-  private warm(world: World): void {
-    // 已經掉幀就隔幾張才做一次
-    const still = world.offer !== null || world.over;
-    const busy = !world.demo && !still;
-    if (busy && this.dt > 0.02 && this.beat++ % 3 > 0) return;
-    const until = performance.now() + (world.demo ? (this.kit.ready(world.ship) ? 9 : 24) : still ? 8 : 2);
-    const next = world.wave + 1;
-    while (performance.now() < until) {
-      if (still && warmIcons()) continue;
-      if (this.kit.warm(world.ship) || this.art.warm()) continue;
-      if (warmIcons()) continue;
-      if (this.space.shows(world.wave) && this.space.prepare(next, this.cssW, this.cssH, this.dpr, until)) continue;
-      if (next % WAVE.bossEvery === 0 && this.hole.prepare(this.kit.s, until)) continue;
-      break;
-    }
+  private put(p: Sprite, x: number, y: number, rot: number, sx = 1, sy = sx): void {
+    const { ctx } = this;
+    ctx.save();
+    ctx.translate(x, y);
+    if (rot) ctx.rotate(rot);
+    if (sx !== 1 || sy !== 1) ctx.scale(sx, sy);
+    stamp(ctx, p);
+    ctx.restore();
   }
 
   draw(world: World, fx: Effects, o: FrameOptions): void {
-    const { ctx, pen, dpr } = this;
-    const k = dpr * this.scale;
+    const { ctx, dpr } = this;
     this.dt = clamp(o.time - this.last, 0, 0.1);
     this.last = o.time;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = 'source-over';
 
@@ -178,192 +176,192 @@ export class Renderer {
     const p = world.player;
     const at = this.toScreen(lerp(p.px, p.x, o.alpha), lerp(p.py, p.y, o.alpha));
     const far = fx.reduced ? 0 : 1;
-    const bx = clamp((0.5 - at.x / this.cssW) * 34 * far + ox * 0.6, -44, 44);
-    const by = clamp((0.5 - at.y / this.cssH) * 34 * far + oy * 0.6, -44, 44);
-    this.space.draw(ctx, world.wave, this.cssW, this.cssH, dpr, bx, by, this.dt);
-    if (world.boss) {
-      const b = this.toScreen(world.boss.x, world.boss.y);
-      const intro = world.boss.boss!.mode === 'intro' ? 1 - world.boss.boss!.t / world.boss.boss!.dur : 1;
-      this.hole.lens(ctx, this.space, b.x + ox, b.y + oy, world.boss.r * this.scale * Math.max(0.02, intro ** 2), bx, by, dpr);
+    const { cssW, cssH } = this;
+    this.back.draw(ctx, world.wave, cssW, cssH, dpr, (0.5 - at.x / cssW) * 18 * far + ox * 0.6, (0.5 - at.y / cssH) * 18 * far + oy * 0.6, this.dt);
+    const hole = world.boss;
+    if (hole && isBossWave(world.wave)) {
+      const b = this.toScreen(hole.x, hole.y);
+      const mode = hole.boss!;
+      const grow = mode.mode === 'intro' ? clamp(1.4 * (1 - mode.t / mode.dur) - 0.2, 0, 1) : 1;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      if (grow > 0) drawBossRays(ctx, b.x + ox, b.y + oy, cssW, cssH, this.scale, fx.reduced ? 0 : o.time, mode.rage, grow);
     }
 
-    if (this.flip) pen.base(0, k, k, 0, (this.offX + ox) * dpr, (this.offY + oy) * dpr);
-    else pen.base(k, 0, 0, k, (this.offX + ox) * dpr, (this.offY + oy) * dpr);
-    ctx.lineJoin = 'round';
-    ctx.lineCap = 'round';
-
-    fx.grid.draw(ctx);
-    this.drawDanger(world, fx, o);
-    this.drawWalls(world, fx);
+    this.toField(ox, oy);
+    ctx.lineJoin = ctx.lineCap = 'round';
+    fx.grid.draw(ctx, '#a99fe0');
     this.drawTrail(fx, world.ship === 'puck');
     this.drawFlames(world, o);
     this.drawZones(world, o);
     this.drawWarnings(world, o);
     this.drawTelegraphs(world, o);
-    this.drawPuffs(fx);
-    this.drawDebris(fx);
-    this.drawShards(world, o);
-    this.drawParticles(fx);
-    this.drawShots(world, o);
-    for (const e of world.enemies) if (e.boss) this.drawBoss(e, world, o, fx);
-    for (const e of world.enemies) if (!e.boss) this.drawEnemy(e, world, o, fx);
-    pen.reset();
-    ctx.globalAlpha = 1;
     this.drawRings(fx);
-    this.drawPopups(fx);
+    this.drawPuffs(fx);
+    this.drawShards(world, o);
+    this.drawBooms(fx);
+    this.drawShots(world, o);
+    for (const e of world.enemies) {
+      if (e.boss) this.boss.draw(ctx, e, lerp(e.px, e.x, o.alpha), lerp(e.py, e.y, o.alpha), this.flip, p, o.time, this.dt, fx.reduced);
+    }
+    const look = { px: p.x, py: p.y, time: o.time, dt: this.dt, reduced: fx.reduced };
+    for (const e of world.enemies) if (!e.boss) this.troupe.draw(ctx, this.art, e, lerp(e.px, e.x, o.alpha), lerp(e.py, e.y, o.alpha), look);
+    if (fx.fall && fx.fall.t < FALL) this.upright(fx.fall.x, fx.fall.y, () => drawBossFall(ctx, fx.fall!.t, fx.reduced));
+    this.drawDebris(fx);
+    this.drawParticles(fx);
+    this.drawWalls(world, fx, o);
     if (fx.shipVisible && !world.demo && !world.over) this.drawForecast(world);
-    // 標題先出現，示範的船慢幾個畫面沒關係；戰鬥中一定要有船
-    if (fx.shipVisible && (!world.demo || this.kit.ready(world.ship))) this.drawShip(world, fx, o);
+    if (fx.shipVisible) this.drawPlayer(world, fx, o);
+    this.drawPopups(fx);
     // 敵彈永遠在最上層
     this.drawEnemyShots(world, o);
     if (o.demo) this.drawDemoArrows(world);
     if (o.crosshair) this.drawCrosshair(o.crosshair.x, o.crosshair.y, world);
 
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     const white = fx.reduced ? 0 : fx.heavyFlash * 0.1 + Math.max(0, fx.hurtFlash - 0.8) * 1.1;
     if (white > 0) {
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.globalAlpha = white;
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(0, 0, this.cssW, this.cssH);
+      ctx.fillStyle = WHITE;
+      ctx.fillRect(0, 0, cssW, cssH);
       ctx.globalAlpha = 1;
     }
-    this.warm(world);
+    // 還沒用到的貼圖每個畫面先畫一兩張，不等到戰鬥中才畫
+    for (let i = 0; i < (world.demo ? 4 : 2) && this.art.warm([...shipSet(world.ship), ...COMMON]); i++);
   }
 
-  /** 場地邊界：外側壓暗，金屬框加角落的白色護角；亮線就是真正會撞到的位置 */
-  private drawWalls(world: World, fx: Effects): void {
+  /** 場地邊界：外面塗黑，裡面一圈黃線就是真正會撞到的位置。受擊閃白、只剩一格變紅 */
+  private drawWalls(world: World, fx: Effects, o: FrameOptions): void {
     const { ctx } = this;
     const { w, h } = world;
-    const danger = world.player.hp === 1 && !world.demo;
-    ctx.fillStyle = '#03050b';
-    ctx.globalAlpha = 0.6;
+    const last = world.player.hp === 1 && !world.demo && !world.over;
+    ctx.fillStyle = OUT;
+    for (const [x, y, a, b] of [[-900, -900, w + 1800, 900], [-900, h, w + 1800, 900], [-900, 0, 900, h], [w, 0, 900, h]] as const) ctx.fillRect(x, y, a, b);
+    // 直邊用方塊、四個角才畫弧線：一整圈圓角框的路徑和畫面一樣大，每格都畫太貴
+    const R = 12;
+    const corners = [[0, 0, 2], [w, 0, 3], [w, h, 0], [0, h, 1]] as const;
+    const cx = (x: number) => (x ? w - R : R);
+    const cy = (y: number) => (y ? h - R : R);
     ctx.beginPath();
-    ctx.rect(-900, -900, w + 1800, h + 1800);
-    ctx.rect(w, 0, -w, h);
+    for (const [x, y, q] of corners) {
+      ctx.moveTo(x, y);
+      ctx.arc(cx(x), cy(y), R, (q * Math.PI) / 2, ((q + 1) * Math.PI) / 2);
+      ctx.closePath();
+    }
     ctx.fill();
-    ctx.globalAlpha = 1;
-    ctx.lineJoin = 'miter';
-    ctx.strokeStyle = COLOR.rail;
-    ctx.lineWidth = 7;
-    ctx.strokeRect(-4.5, -4.5, w + 9, h + 9);
-    ctx.strokeStyle = '#0b111c';
-    ctx.lineWidth = 1.6;
-    ctx.strokeRect(-5, -5, w + 10, h + 10);
-    ctx.strokeStyle = danger ? COLOR.threat : fx.hurtFlash > 0.4 ? '#ffffff' : COLOR.railLight;
-    ctx.lineWidth = 2;
-    ctx.strokeRect(0, 0, w, h);
-    // 護角和每隔一段的燈
-    ctx.strokeStyle = '#c4cfdb';
-    ctx.lineWidth = 5;
-    ctx.lineCap = 'butt';
-    ctx.beginPath();
-    const c = 34;
-    for (const [x, y, dx, dy] of [[-3.5, -3.5, 1, 1], [w + 3.5, -3.5, -1, 1], [w + 3.5, h + 3.5, -1, -1], [-3.5, h + 3.5, 1, -1]] as const) {
-      ctx.moveTo(x + dx * c, y);
-      ctx.lineTo(x, y);
-      ctx.lineTo(x, y + dy * c);
+    const beat = last && !fx.reduced ? 1.5 + 1.5 * Math.sin(o.time * 6) : 0;
+    const edge = (c: string, t: number) => {
+      ctx.fillStyle = ctx.strokeStyle = c;
+      for (const at of [0, h]) ctx.fillRect(R, at - t / 2, w - R * 2, t);
+      for (const at of [0, w]) ctx.fillRect(at - t / 2, R, t, h - R * 2);
+      ctx.lineWidth = t;
+      for (const [x, y, q] of corners) {
+        ctx.beginPath();
+        ctx.arc(cx(x), cy(y), R, (q * Math.PI) / 2, ((q + 1) * Math.PI) / 2);
+        ctx.stroke();
+      }
+    };
+    edge(OUT, 9 + beat * 2);
+    edge(fx.hurtFlash > 0.4 ? WHITE : last ? COLOR.threat : COLOR.pop, 3.4 + beat);
+    // 受擊和危急時，四個角各跳出一個紅色三角
+    const red = Math.max(last ? 0.55 : 0, fx.hurtFlash);
+    if (red > 0) {
+      const d = 60 * red + beat * 3;
+      const tips = new Path2D();
+      for (const [x, y, dx, dy] of [[0, 0, 1, 1], [w, 0, -1, 1], [w, h, -1, -1], [0, h, 1, -1]] as const) {
+        tips.moveTo(x, y);
+        tips.lineTo(x + dx * d, y);
+        tips.lineTo(x + dx * d * 0.28, y + dy * d * 0.28);
+        tips.lineTo(x, y + dy * d);
+        tips.closePath();
+      }
+      ctx.globalAlpha = 0.7;
+      fill(ctx, tips, COLOR.threat);
+      ctx.globalAlpha = 1;
     }
-    ctx.stroke();
-    ctx.strokeStyle = danger ? COLOR.threat : COLOR.ship;
-    ctx.lineWidth = 2.6;
-    ctx.beginPath();
-    const nx = Math.max(2, Math.round(w / 170));
-    const ny = Math.max(2, Math.round(h / 170));
-    for (let i = 1; i < nx; i++) for (const y of [-4.5, h + 4.5]) {
-      ctx.moveTo((w * i) / nx - 7, y);
-      ctx.lineTo((w * i) / nx + 7, y);
-    }
-    for (let i = 1; i < ny; i++) for (const x of [-4.5, w + 4.5]) {
-      ctx.moveTo(x, (h * i) / ny - 7);
-      ctx.lineTo(x, (h * i) / ny + 7);
-    }
-    ctx.stroke();
-    ctx.lineCap = ctx.lineJoin = 'round';
   }
 
-  /** twin：冰壺在冰上留下兩道刻痕，其他船是一條尾跡 */
+  /** 尾跡是一條越來越細的色帶；冰壺在冰上留下兩道刻痕 */
   private drawTrail(fx: Effects, twin: boolean): void {
     const { ctx } = this;
     const t = fx.trail;
-    ctx.globalCompositeOperation = 'lighter';
-    ctx.strokeStyle = twin ? '#a9dcff' : '#4fb4e6';
-    // 半透明線段的圓頭會疊出一顆顆亮點，所以這裡用平頭
-    ctx.lineCap = 'butt';
+    if (t.length < 3) return;
+    const left: [number, number][] = [];
+    const right: [number, number][] = [];
     for (let i = 1; i < t.length; i++) {
       const a = t[i - 1]!;
       const b = t[i]!;
-      ctx.globalAlpha = b.life * b.life * (twin ? 0.45 : 0.26);
-      ctx.lineWidth = twin ? 2.4 : 1 + b.life * 9;
-      ctx.beginPath();
-      if (twin) {
-        const d = Math.hypot(b.x - a.x, b.y - a.y) || 1;
-        const ox = ((b.y - a.y) / d) * 9;
-        const oy = (-(b.x - a.x) / d) * 9;
-        for (const k of [1, -1]) {
-          ctx.moveTo(a.x + ox * k, a.y + oy * k);
-          ctx.lineTo(b.x + ox * k, b.y + oy * k);
-        }
-      } else {
-        ctx.moveTo(a.x, a.y);
-        ctx.lineTo(b.x, b.y);
-      }
-      ctx.stroke();
+      const d = Math.hypot(b.x - a.x, b.y - a.y);
+      if (d < 0.4) continue;
+      const k = (twin ? 10 : 7.5 * b.life) / d;
+      left.push([b.x + (b.y - a.y) * k, b.y - (b.x - a.x) * k]);
+      right.push([b.x - (b.y - a.y) * k, b.y + (b.x - a.x) * k]);
     }
-    ctx.lineCap = 'round';
+    if (left.length < 2) return;
+    ctx.globalAlpha = 0.38;
+    ctx.beginPath();
+    if (twin) {
+      for (const side of [left, right]) side.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+      ctx.strokeStyle = '#bfe9ff';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+    } else {
+      for (const [x, y] of left) ctx.lineTo(x, y);
+      for (const [x, y] of right.reverse()) ctx.lineTo(x, y);
+      ctx.fillStyle = COLOR.ship;
+      ctx.fill();
+    }
     ctx.globalAlpha = 1;
-    ctx.globalCompositeOperation = 'source-over';
   }
 
   private drawShards(world: World, o: FrameOptions): void {
-    const { pen } = this;
-    const gem = this.kit.part('crystal');
+    const gem = this.art.get('shard');
     for (const s of world.shards) {
       // 快消失時閃爍
       if (s.life < 1.5 && Math.floor(s.life * 8) % 2 === 0) continue;
       const x = lerp(s.px, s.x, o.alpha);
       const y = lerp(s.py, s.y, o.alpha);
-      const turn = Math.cos(o.time * 3 + x * 0.01);
-      // 慢慢自轉的晶體；最窄時仍看得出是菱形
-      pen.at(x, y, 0, this.flip ? 1 : 0.45 + 0.55 * Math.abs(turn), this.flip ? 0.45 + 0.55 * Math.abs(turn) : 1);
-      if (this.flip) this.ctx.rotate(Math.PI / 2);
-      gem.blit(this.ctx, gem.frame(this.flip ? Math.PI / 2 : 0, false));
+      // 像硬幣一樣轉，最窄時仍看得出是菱形
+      const turn = 0.55 + 0.45 * Math.abs(Math.cos(o.time * 3.4 + x * 0.01));
+      this.upright(x, y, () => {
+        this.ctx.scale(turn, 1.08 - turn * 0.08);
+        stamp(this.ctx, gem);
+      });
     }
-    pen.reset();
   }
 
-  /** 出怪預告：空間裂口往內收，裡面的影子就是會冒出來的敵人 */
+  /** 出怪預告：帶刺的洞越開越大，裡面看得到要出來的是誰，四個箭頭往內收 */
   private drawWarnings(world: World, o: FrameOptions): void {
-    const { ctx, pen } = this;
+    const { ctx } = this;
     for (const m of world.warnings) {
       const k = clamp(1 - m.t / SPAWN.warn, 0, 1);
-      const color = ENEMY_COLOR[m.kind];
-      ctx.fillStyle = '#04030a';
-      ctx.globalAlpha = 0.3 + 0.45 * k;
-      ctx.beginPath();
-      ctx.arc(m.x, m.y, 10 + 24 * k, 0, TAU);
-      ctx.fill();
-      ctx.globalAlpha = 0.25 + 0.6 * k;
-      this.foe(m.kind, m.x, m.y, m.kind === 'gunner' ? Math.PI / 2 : -Math.PI / 2, lerp(0.35, 0.85, k), o.time, 0, 0);
-      pen.reset();
-      ctx.strokeStyle = color;
-      ctx.lineWidth = 1.6;
-      ctx.globalAlpha = 0.2 + 0.5 * k;
-      ctx.beginPath();
-      ctx.arc(m.x, m.y, lerp(62, 30, k), 0, TAU);
-      ctx.stroke();
-      // 四個往內指的尖角
-      ctx.fillStyle = color;
-      ctx.globalAlpha = 0.4 + 0.5 * k;
-      const r = lerp(58, 27, k);
-      ctx.beginPath();
+      const [color] = FOE[m.kind];
+      ctx.save();
+      ctx.translate(m.x, m.y);
+      ctx.save();
+      ctx.rotate(o.time * 1.4);
+      ctx.scale(0.3 + 0.7 * k, 0.3 + 0.7 * k);
+      line(ctx, HOLE, color, 6);
+      fill(ctx, HOLE, OUT);
+      ctx.restore();
+      ctx.save();
+      ctx.rotate(m.kind === 'gunner' ? Math.PI / 2 : -Math.PI / 2);
+      const s = lerp(0.3, 0.86, k) * (1 + 0.05 * Math.sin(o.time * 18));
+      ctx.scale(s, s);
+      ctx.globalAlpha = 0.45 + 0.55 * k;
+      drawFoe(ctx, this.art, m.kind, { ...CALM, t: o.time, open: 0.5 });
+      ctx.restore();
+      const r = lerp(66, 40, k);
+      const arrows = new Path2D();
       for (let i = 0; i < 4; i++) {
-        const a = o.time * 2 + (i * TAU) / 4;
-        ctx.moveTo(m.x + Math.cos(a) * (r - 7), m.y + Math.sin(a) * (r - 7));
-        ctx.lineTo(m.x + Math.cos(a - 0.17) * (r + 6), m.y + Math.sin(a - 0.17) * (r + 6));
-        ctx.lineTo(m.x + Math.cos(a + 0.17) * (r + 6), m.y + Math.sin(a + 0.17) * (r + 6));
+        const a = o.time * 1.6 + (i * TAU) / 4;
+        arrows.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+        arrows.lineTo(Math.cos(a - 0.16) * (r + 14), Math.sin(a - 0.16) * (r + 14));
+        arrows.lineTo(Math.cos(a + 0.16) * (r + 14), Math.sin(a + 0.16) * (r + 14));
+        arrows.closePath();
       }
-      ctx.fill();
-      ctx.globalAlpha = 1;
+      line(ctx, arrows, OUT, 5);
+      fill(ctx, arrows, color);
+      ctx.restore();
     }
   }
 
@@ -372,401 +370,334 @@ export class Renderer {
     const { ctx } = this;
     for (const e of world.enemies) {
       if (e.state !== 'aim' || e.boss) continue;
-      const x = lerp(e.px, e.x, o.alpha);
-      const y = lerp(e.py, e.y, o.alpha);
       ctx.save();
-      ctx.translate(x, y);
+      ctx.translate(lerp(e.px, e.x, o.alpha), lerp(e.py, e.y, o.alpha));
       ctx.rotate(e.angle);
       if (e.kind === 'gunner') {
+        // 虛線往玩家跑，越接近開火越粗
         const k = 1 - e.timer / GUNNER.windup;
-        ctx.strokeStyle = COLOR.threat;
-        ctx.globalAlpha = 0.2 + 0.5 * k;
-        ctx.lineWidth = 1.5;
-        ctx.setLineDash([10, 9]);
-        ctx.beginPath();
-        ctx.moveTo(e.r, 0);
-        ctx.lineTo(e.r + 330, 0);
-        ctx.stroke();
+        ctx.setLineDash([13, 13]);
+        ctx.lineDashOffset = -o.time * 90;
+        ctx.globalAlpha = 0.45 + 0.55 * k;
+        const d = P('M36 0H352');
+        line(ctx, d, OUT, 5.4 + 1.6 * k);
+        line(ctx, d, '#ff7a4a', 2 + 1.6 * k);
       } else {
         const k = clamp(1 - e.timer / SPLITTER.aim, 0, 1);
         const len = SPLITTER.dashSpeed * SPLITTER.dash;
-        ctx.fillStyle = ENEMY_COLOR.splitter;
-        ctx.globalAlpha = 0.08;
-        ctx.fillRect(0, -e.r, len, e.r * 2);
-        ctx.globalAlpha = 0.14;
-        ctx.fillRect(0, -e.r, len * k, e.r * 2);
-        ctx.globalAlpha = 0.45;
-        ctx.fillRect(0, -e.r - 0.8, len, 1.6);
-        ctx.fillRect(0, e.r - 0.8, len, 1.6);
-        ctx.strokeStyle = ENEMY_COLOR.splitter;
-        ctx.globalAlpha = 0.75;
-        ctx.lineWidth = 2.5;
-        ctx.beginPath();
+        const { r } = e;
+        ctx.fillStyle = FOE.splitter[0];
+        ctx.globalAlpha = 0.24;
+        ctx.fillRect(0, -r, len, r * 2);
+        ctx.globalAlpha = 0.3;
+        ctx.fillRect(0, -r, len * k, r * 2);
+        ctx.globalAlpha = 0.9;
+        const rail = new Path2D();
+        rail.moveTo(0, -r);
+        rail.lineTo(len, -r);
+        rail.moveTo(0, r);
+        rail.lineTo(len, r);
+        line(ctx, rail, OUT, 4.6);
+        line(ctx, rail, FOE.splitter[0], 1.8);
         for (let i = 1; i <= 3; i++) {
-          const cx = (len * i) / 3.4;
-          ctx.moveTo(cx - 9, -11);
-          ctx.lineTo(cx + 3, 0);
-          ctx.lineTo(cx - 9, 11);
+          // 箭頭依序亮起
+          const x = (len * i) / 3.4 + 5 * Math.sin(o.time * 12 - i);
+          const on = k * 3.4 > i;
+          const d = new Path2D(`M${x - 9} -13L${x + 7} 0L${x - 9} 13L${x - 3} 0Z`);
+          line(ctx, d, OUT, 4.4);
+          fill(ctx, d, on ? WHITE : '#c9b2ff');
         }
-        ctx.stroke();
       }
       ctx.restore();
     }
   }
 
+  /** 火花：頭粗尾尖的小三角，墨色打底，越飛越細。同色的一次畫完 */
   private drawParticles(fx: Effects): void {
     const { ctx } = this;
     for (const [color, list] of fx.particles) {
       if (list.length === 0) continue;
-      ctx.strokeStyle = color;
-      // 依剩餘壽命分三段透明度，每段一次畫完，比逐顆設定快很多
-      for (let band = 0; band < 3; band++) {
-        ctx.globalAlpha = 0.25 + band * 0.32;
-        ctx.lineWidth = 1.1 + band * 0.6;
-        ctx.beginPath();
-        for (const p of list) {
-          const f = p.life / p.max;
-          if (Math.min(2, Math.floor(f * 3)) !== band) continue;
-          ctx.moveTo(p.x, p.y);
-          ctx.lineTo(p.x - p.vx * 0.026 - 0.5, p.y - p.vy * 0.026);
-        }
-        ctx.stroke();
+      const ink = new Path2D();
+      const body = new Path2D();
+      const dart = (d: Path2D, p: (typeof list)[number], w: number, more: number) => {
+        const v = Math.hypot(p.vx, p.vy) || 1;
+        const ux = p.vx / v;
+        const uy = p.vy / v;
+        const back = v * 0.036 + 3 + more;
+        const x = p.x + ux * more;
+        const y = p.y + uy * more;
+        d.moveTo(x - uy * w, y + ux * w);
+        d.lineTo(x + uy * w, y - ux * w);
+        d.lineTo(x - ux * (back + more), y - uy * (back + more));
+      };
+      for (const p of list) {
+        const w = 0.6 + 1.7 * (p.life / p.max);
+        if (w > 1.5) dart(ink, p, w + 1.7, 1.7);
+        dart(body, p, w, 0);
       }
+      fill(ctx, ink, OUT);
+      fill(ctx, body, color);
     }
-    ctx.globalAlpha = 1;
   }
 
+  /** 煙先脹後縮，不變淡 */
   private drawPuffs(fx: Effects): void {
-    const { ctx } = this;
     for (const q of fx.puffs) {
-      const f = q.life / q.max;
-      ctx.globalAlpha = Math.min(1, f * 2.2);
-      this.art.puff(ctx, q.tint, 1 - f, q.rot > 3.14 ? 1 : 0, q.x, q.y, lerp(q.to, q.from, f * f));
+      const f = 1 - q.life / q.max;
+      const k = (q.size / 20) * (f < 0.25 ? 0.4 + 2.4 * f : ((1 - f) / 0.75) ** 0.7);
+      this.put(this.art.get(`puff/${q.tint}`), q.x, q.y, q.rot + f * 1.2, k);
     }
-    ctx.globalAlpha = 1;
+  }
+
+  /** 漫畫爆炸：小亮點、炸到最大、中空的一圈往外散 */
+  private drawBooms(fx: Effects): void {
+    const { ctx } = this;
+    for (const b of fx.booms) {
+      if (b.wait > 0) continue;
+      const f = 1 - b.life / b.max;
+      const frame = f < 0.2 ? 0 : f < 0.56 ? 1 : 2;
+      const k = frame === 0 ? 0.8 + f * 2.2 : frame === 1 ? 1.06 - Math.abs(f - 0.34) * 0.4 : 1.02 + (f - 0.56) * 0.5;
+      ctx.save();
+      ctx.translate(b.x, b.y);
+      ctx.rotate(b.rot + f * 0.5);
+      ctx.scale((b.size / 46) * k, (b.size / 46) * k);
+      drawBoom(ctx, frame, b.tint);
+      ctx.restore();
+    }
   }
 
   private drawDebris(fx: Effects): void {
-    const { ctx, pen, kit } = this;
     for (const d of fx.debris) {
       const f = d.life / d.max;
-      const sp = d.part === 'hull' ? kit.hull(d.ship, 2) : d.part === 'gun' ? kit.gun(d.ship) : kit.part(d.part);
-      ctx.globalAlpha = Math.min(0.85, f * 1.3);
-      pen.put(sp, d.x, d.y, d.rot, d.scale * (0.5 + 0.5 * f), d.mirror);
+      this.put(this.art.get(d.art), d.x, d.y, d.rot, d.scale * Math.min(1, f * 2.6));
     }
-    ctx.globalAlpha = 1;
-    pen.reset();
   }
 
-  /** 火舌的子彈畫成越飛越散的火焰，看得出射程到哪裡 */
-  private drawTongues(world: World, o: FrameOptions): void {
-    const { ctx, pen } = this;
-    ctx.globalCompositeOperation = 'lighter';
-    for (const s of world.shots) {
-      if (s.heavy || s.homing) continue;
-      const x = lerp(s.px, s.x, o.alpha);
-      const y = lerp(s.py, s.y, o.alpha);
-      const age = clamp(1 - s.life / world.gun.shotLife, 0, 1);
-      const a = Math.atan2(s.vy, s.vx);
-      // 火舌：越遠越寬、越淡
-      ctx.globalAlpha = 0.9 * (1 - age) ** 1.3;
-      this.stamp('torch', x - Math.cos(a) * 22, y - Math.sin(a) * 22, a, 0.85 + age * 0.4, 0.5 + age * 1.1);
-      const r = 9 + 20 * age;
-      ctx.globalAlpha = 0.7 - 0.55 * age;
-      pen.reset();
-      this.art.puff(ctx, 'fire', age * 0.5, s.vx % 2 > 0 ? 1 : 0, x, y, r);
+  /** 一團團疊在一起的火：先全部描邊、再塗色、最後白芯，看起來是連成一片的一把火 */
+  private blobs(list: readonly (readonly [x: number, y: number, r: number, core: number])[], color: string): void {
+    const { ctx } = this;
+    for (const [c, grow] of [[OUT, 2.8], [color, 0], [WHITE, -1]] as const) {
+      ctx.fillStyle = c;
+      ctx.beginPath();
+      for (const [x, y, r, core] of list) {
+        const q = grow < 0 ? r * core : r + grow;
+        if (q < 0.6) continue;
+        ctx.moveTo(x + q, y);
+        ctx.arc(x, y, q, 0, TAU);
+      }
+      ctx.fill();
     }
-    ctx.globalAlpha = 1;
-    ctx.globalCompositeOperation = 'source-over';
-    pen.reset();
   }
 
   private drawShots(world: World, o: FrameOptions): void {
+    const { art } = this;
+    const at = (s: { px: number; x: number; py: number; y: number }): [number, number] => [lerp(s.px, s.x, o.alpha), lerp(s.py, s.y, o.alpha)];
     const tongues = world.ship === 'flare';
-    if (tongues) this.drawTongues(world, o);
+    if (tongues) {
+      // 火舌：越飛越大團，到射程盡頭就縮掉，看得出打得到哪裡
+      const fire: [number, number, number, number][] = [];
+      for (const s of world.shots) {
+        if (s.heavy || s.homing) continue;
+        const [x, y] = at(s);
+        const age = clamp(1 - s.life / world.gun.shotLife, 0, 1);
+        const v = Math.hypot(s.vx, s.vy) || 1;
+        const r = (6 + 11 * age) * (age > 0.8 ? (1 - age) / 0.2 : 1);
+        fire.push([x, y, r, 0.62 - 0.6 * age]);
+        // 後面再接兩團，整把火才連得起來
+        for (const back of [15, 29]) if (age > 0.1) fire.push([x - (s.vx / v) * back, y - (s.vy / v) * back, r * 0.86, 0.55 - 0.6 * age]);
+      }
+      this.blobs(fire, COLOR.flame);
+    }
     // 各船的子彈圖和它的基準半徑
     const [id, unit] = ({ comet: ['bolt', 5], puck: ['slug', 8], flare: ['bolt', 5], hammer: ['shell', 18] } as const)[world.ship];
+    const bolts: [number, number, number, number][] = [];
     for (const s of world.shots) {
       if (tongues && !s.heavy && !s.homing) continue;
-      const x = lerp(s.px, s.x, o.alpha);
-      const y = lerp(s.py, s.y, o.alpha);
       const a = Math.atan2(s.vy, s.vx);
-      if (s.heavy) {
-        this.pen.reset();
-        this.glow(COLOR.ship, x, y, s.r * 2.6, 0.7);
-        this.stamp('heavy', x, y, a, s.r / 11);
-      } else if (s.homing) this.stamp('seek', x, y, a);
-      else this.stamp(id, x, y, a, s.r / unit);
+      const [x, y] = at(s);
+      if (s.heavy) this.put(art.get('heavy'), x, y, a, s.r / 11, (s.r / 11) * (1 + 0.08 * Math.sin(o.time * 60)));
+      else if (s.homing) this.put(art.get('seek'), x, y, a);
+      else if (id === 'bolt') bolts.push([x, y, a, s.r / unit]);
+      else this.put(art.get(id), x, y, a, s.r / unit);
     }
-    this.pen.reset();
+    if (bolts.length) this.drawBolts(bolts);
+  }
+
+  /** 彗星的子彈一次會有上百發：全部排進同一個路徑，描邊、上色、白芯各塗一次就好 */
+  private drawBolts(list: readonly (readonly [x: number, y: number, a: number, k: number])[]): void {
+    for (const [shape, color] of BOLT) {
+      const d = new Path2D();
+      for (const [x, y, a, k] of list) {
+        const c = Math.cos(a) * k;
+        const s = Math.sin(a) * k;
+        for (let i = 0; i < shape.length; i += 2) {
+          const u = shape[i]!;
+          const v = shape[i + 1]!;
+          if (i) d.lineTo(x + c * u - s * v, y + s * u + c * v);
+          else d.moveTo(x + c * u - s * v, y + s * u + c * v);
+        }
+      }
+      fill(this.ctx, d, color);
+    }
   }
 
   /** 自己留下的火和地雷 */
   private drawFlames(world: World, o: FrameOptions): void {
-    const { ctx, pen } = this;
+    const { ctx } = this;
     if (world.flames.length) {
-      ctx.globalCompositeOperation = 'lighter';
-      world.flames.forEach((f, i) => {
+      this.blobs(world.flames.map((f, i) => {
         const k = f.life / world.gun.flameLife;
-        const r = 12 + 12 * k;
-        ctx.globalAlpha = 0.8 * k;
-        this.art.puff(ctx, 'fire', (1 - k) * 0.5, i % 2, f.x, f.y, r);
-      });
-      ctx.globalCompositeOperation = 'source-over';
-      pen.reset();
+        return [f.x + Math.sin(o.time * 13 + i) * 2, f.y + Math.cos(o.time * 11 + i) * 2, 3 + 12 * Math.sqrt(k), 0.7 * k] as const;
+      }), COLOR.flame);
     }
     for (const m of world.mines) {
-      ctx.strokeStyle = COLOR.flame;
-      ctx.globalAlpha = 0.4;
-      ctx.lineWidth = 1.5;
-      ctx.setLineDash([3, 7]);
-      ctx.beginPath();
-      ctx.arc(m.x, m.y, world.gun.mineR, 0, TAU);
-      ctx.stroke();
+      ctx.setLineDash([12, 11]);
+      ctx.lineDashOffset = -o.time * 24;
+      wire(ctx, disc(m.x, m.y, world.gun.mineR), COLOR.flame, 2.4, 0.7);
       ctx.setLineDash([]);
-      ctx.globalAlpha = 1;
-      pen.put(this.kit.part('mine'), m.x, m.y, o.time * 1.5);
-      pen.reset();
-      ctx.fillStyle = Math.sin(o.time * 30) > 0 ? '#ffffff' : COLOR.flame;
-      ctx.beginPath();
-      ctx.arc(m.x, m.y, 3, 0, TAU);
-      ctx.fill();
+      // 快引爆時睜眼、一脹一縮
+      const soon = m.t < 0.5;
+      const s = 1.05 + (soon ? 0.16 : 0.04) * Math.sin(o.time * (soon ? 34 : 7));
+      this.upright(m.x, m.y, () => {
+        ctx.scale(s, s);
+        stamp(ctx, this.art.get(soon ? 'mine/1' : 'mine/0'));
+      });
     }
   }
 
-  /** 爆炸預告：外圈是範圍，裡面填滿時引爆 */
-  private danger(x: number, y: number, r: number, k: number, time: number): void {
+  /** 爆炸預告：虛線圈是範圍，裡面填滿時引爆；中央的驚嘆號越跳越快 */
+  private danger(x: number, y: number, r: number, k: number, time: number, mark: boolean): void {
     const { ctx } = this;
-    ctx.fillStyle = ctx.strokeStyle = COLOR.threat;
-    ctx.globalAlpha = 0.09;
-    ctx.beginPath();
-    ctx.arc(x, y, r, 0, TAU);
-    ctx.fill();
-    ctx.globalAlpha = 0.2;
-    ctx.beginPath();
-    ctx.arc(x, y, r * clamp(k, 0, 1), 0, TAU);
-    ctx.fill();
-    ctx.globalAlpha = 0.9;
-    ctx.lineWidth = 2.5;
-    ctx.setLineDash([12, 8]);
-    ctx.beginPath();
-    ctx.arc(x, y, r, 0, TAU);
-    ctx.stroke();
+    ctx.globalAlpha = 0.15;
+    fill(ctx, disc(x, y, r), COLOR.threat);
+    ctx.globalAlpha = 0.26;
+    fill(ctx, disc(x, y, r * clamp(k, 0, 1)), COLOR.threat);
+    ctx.globalAlpha = 1;
+    ctx.setLineDash([16, 11]);
+    ctx.lineDashOffset = time * 20;
+    wire(ctx, disc(x, y, r), COLOR.threat, 3.4);
     ctx.setLineDash([]);
-    // 瞄準鏡的刻度，隨時間往內收
-    ctx.beginPath();
+    // 四個往內收的箭頭
+    const tips = new Path2D();
     for (let i = 0; i < 4; i++) {
       const a = (i * TAU) / 4 + time * 0.5;
-      const p = r - 4;
-      const q = r - 14 - Math.min(22, r * 0.2) * (0.4 + k);
-      ctx.moveTo(x + Math.cos(a) * q, y + Math.sin(a) * q);
-      ctx.lineTo(x + Math.cos(a - 7 / r) * p, y + Math.sin(a - 7 / r) * p);
-      ctx.lineTo(x + Math.cos(a + 7 / r) * p, y + Math.sin(a + 7 / r) * p);
+      const q = r - 16 - Math.min(20, r * 0.16) * k;
+      tips.moveTo(x + Math.cos(a) * (q - 13), y + Math.sin(a) * (q - 13));
+      tips.lineTo(x + Math.cos(a - 9 / r) * q, y + Math.sin(a - 9 / r) * q);
+      tips.lineTo(x + Math.cos(a + 9 / r) * q, y + Math.sin(a + 9 / r) * q);
+      tips.closePath();
     }
-    ctx.globalAlpha = 0.6;
-    ctx.fill();
-    ctx.globalAlpha = 1;
+    line(ctx, tips, OUT, 5);
+    fill(ctx, tips, COLOR.threat);
+    if (!mark) return;
+    this.upright(x, y, () => {
+      const s = 1 + 0.16 * Math.abs(Math.sin(time * (5 + 9 * k)));
+      ctx.scale(s, s);
+      line(ctx, BANG, OUT, 8);
+      fill(ctx, BANG, WHITE);
+    });
   }
 
   private drawZones(world: World, o: FrameOptions): void {
-    const t = o.time;
-    for (const z of world.zones) this.danger(z.x, z.y, z.r, 1 - z.t / z.dur, t);
+    for (const z of world.zones) this.danger(z.x, z.y, z.r, 1 - z.t / z.dur, o.time, true);
     const e = world.boss;
-    if (e?.boss?.mode === 'inhale') this.danger(e.x, e.y, BOSS.inhaleR, 1 - e.boss.t / e.boss.dur, t);
-  }
-
-  private drawBoss(e: Enemy, world: World, o: FrameOptions, fx: Effects): void {
-    const x = lerp(e.px, e.x, o.alpha);
-    const y = lerp(e.py, e.y, o.alpha);
-    this.hole.draw(this.pen, this.kit, e, x, y, world.player, o.time, this.dt, fx.reduced);
-    this.pen.reset();
-    if (e.boss!.mode === 'ring') this.hole.tellRing(this.ctx, e, x, y);
-  }
-
-  /**
-   * 組出一隻敵人。sway 是擺動的時間；ready 是預備攻擊的程度（0 到 1）；
-   * open 是大顎或甲殼張開的程度；kick 是砲管被開火推回來的程度。
-   */
-  private foe(kind: Enemy['kind'], x: number, y: number, rot: number, size: number, sway: number, ready: number, open: number, kick = 0, flash = false): void {
-    const { pen, kit } = this;
-    const c = Math.cos(rot) * size;
-    const s = Math.sin(rot) * size;
-    const put = (id: Parameters<Kit['part']>[0], px: number, py: number, r: number, mirror = false, k = 1) =>
-      pen.put(kit.part(id), x + c * px - s * py, y + s * px + c * py, rot + r, size * k, mirror, flash);
-    if (kind === 'seeker') {
-      const flap = Math.sin(sway * 11) * 0.24;
-      put('seekerJaw', 12.5, -4, -0.15 - open * 0.7);
-      put('seekerJaw', 12.5, 4, 0.15 + open * 0.7, true);
-      put('seekerFin', -2, -6, flap);
-      put('seekerFin', -2, 6, -flap, true);
-      put('seekerBody', 0, 0, Math.sin(sway * 11 + 1) * 0.05);
-    } else if (kind === 'gunner') {
-      // 走路時四隻腳交替，瞄準時撐開站穩
-      const walk = Math.sin(sway * 7) * 0.22 * (1 - ready);
-      const brace = ready * 0.3;
-      put('gunnerLeg', 7, -11.5, -0.95 + walk + brace);
-      put('gunnerLeg', 7, 11.5, 0.95 + walk - brace, true);
-      put('gunnerLeg', -9, -12, -2.2 + walk - brace, true);
-      put('gunnerLeg', -9, 12, 2.2 + walk + brace);
-      put('gunnerBarrel', 6 + ready * 3 - kick * 9, 0, 0);
-      put('gunnerShell', -kick * 2, 0, 0);
-    } else if (kind === 'splitter') {
-      put('splitterCore', 0, 0, sway * 0.6, false, 0.92 + 0.08 * Math.sin(sway * 5) + ready * 0.25);
-      const out = 0.8 + 0.7 * Math.sin(sway * 2.2) + open * 5.5;
-      for (let i = 0; i < 3; i++) {
-        const a = (i * TAU) / 3;
-        put('splitterPlate', Math.cos(a) * out, Math.sin(a) * out, a);
-      }
-    } else put('mini', 0, 0, 0, false, 1 + 0.06 * Math.sin(sway * 9));
-  }
-
-  private drawEnemy(e: Enemy, world: World, o: FrameOptions, fx: Effects): void {
-    const { ctx, pen } = this;
-    const x = lerp(e.px, e.x, o.alpha);
-    const y = lerp(e.py, e.y, o.alpha);
-    const pop = e.age < 0.18 ? 0.5 + (e.age / 0.18) * 0.5 : 1;
-    let pose = this.poses.get(e);
-    if (!pose) this.poses.set(e, (pose = { aiming: false, kick: 0, open: 0 }));
-    const aiming = e.state === 'aim';
-    if (pose.aiming && !aiming && e.kind === 'gunner') pose.kick = 1;
-    pose.aiming = aiming;
-    pose.kick *= Math.exp(-9 * this.dt);
-    let ready = 0;
-    let want = 0;
-    if (e.kind === 'gunner') ready = aiming ? clamp(1 - e.timer / GUNNER.windup, 0, 1) : 0;
-    else if (e.kind === 'splitter') {
-      ready = aiming ? clamp(1 - e.timer / SPLITTER.aim, 0, 1) : 0;
-      want = aiming ? 1 : e.state === 'dash' ? -0.25 : 0;
-    } else if (e.kind === 'seeker') want = Math.hypot(world.player.x - x, world.player.y - y) < 165 ? 0.75 + 0.25 * Math.sin(o.time * 16) : 0.1;
-    pose.open += (want - pose.open) * (1 - Math.exp(-12 * this.dt));
-
-    const sway = o.time * (fx.reduced ? 0.4 : 1) + e.id * 1.7;
-    // 裂核蓄勢時發抖
-    const shiver = e.kind === 'splitter' && aiming && !fx.reduced ? ready * 1.6 : 0;
-    const jx = Math.sin(o.time * 61 + e.id) * shiver;
-    const jy = Math.cos(o.time * 53 + e.id) * shiver;
-    if (e.state === 'dash') {
-      // 衝刺的殘影
-      const sp = Math.hypot(e.vx, e.vy) || 1;
-      for (const [d, a] of [[44, 0.16], [22, 0.32]] as const) {
-        ctx.globalAlpha = a;
-        this.foe(e.kind, x - (e.vx / sp) * d, y - (e.vy / sp) * d, e.angle, pop, sway, 0, pose.open);
-      }
-      ctx.globalAlpha = 1;
-    }
-    this.foe(e.kind, x + jx, y + jy, e.angle, pop, sway, ready, pose.open, pose.kick, e.flash > 0 && !fx.reduced);
-    if (e.kind === 'gunner' && ready > 0) {
-      // 砲口聚能
-      pen.reset();
-      const mx = x + Math.cos(e.angle) * 31;
-      const my = y + Math.sin(e.angle) * 31;
-      this.glow(COLOR.threat, mx, my, 8 + 16 * ready, 0.9);
-      ctx.fillStyle = '#fff3e0';
-      ctx.beginPath();
-      ctx.arc(mx, my, 1.5 + 4 * ready, 0, TAU);
-      ctx.fill();
-    }
+    if (e?.boss?.mode === 'inhale') this.danger(e.x, e.y, BOSS.inhaleR, 1 - e.boss.t / e.boss.dur, o.time, false);
   }
 
   private drawEnemyShots(world: World, o: FrameOptions): void {
     if (world.enemyShots.length === 0) return;
     const { ctx } = this;
-    const strip = this.art.pearl(this.dpr * this.scale);
-    const size = strip.height;
-    const m = this.pen.matrix;
+    const k = this.dpr * this.scale;
+    const size = Math.ceil(36 * k);
+    if (!this.pearls || this.pearlK !== k) {
+      const [c, g] = sheet(size * TURNS, size);
+      for (let i = 0; i < TURNS; i++) {
+        g.setTransform(k, 0, 0, k, size * (i + 0.5), size / 2);
+        drawBullet(g, ((i / TURNS) * TAU) / 7);
+      }
+      this.pearls = c;
+      this.pearlK = k;
+    }
+    const m = ctx.getTransform();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     for (const b of world.enemyShots) {
       const x = lerp(b.px, b.x, o.alpha);
       const y = lerp(b.py, b.y, o.alpha);
-      const turn = Math.floor(b.age * 26) % FxArt.turns;
-      ctx.drawImage(strip, turn * size, 0, size, size, Math.round(m[0] * x + m[2] * y + m[4] - size / 2), Math.round(m[1] * x + m[3] * y + m[5] - size / 2), size, size);
+      const turn = Math.floor(b.age * 24) % TURNS;
+      ctx.drawImage(this.pearls, turn * size, 0, size, size, Math.round(m.a * x + m.c * y + m.e - size / 2), Math.round(m.b * x + m.d * y + m.f - size / 2), size, size);
     }
-    this.pen.reset();
+    ctx.setTransform(m);
   }
 
-  private drawShip(world: World, fx: Effects, o: FrameOptions): void {
+  private drawPlayer(world: World, fx: Effects, o: FrameOptions): void {
     const { ctx } = this;
     const p = world.player;
     const x = lerp(p.px, p.x, o.alpha);
     const y = lerp(p.py, p.y, o.alpha);
-    // 很淡的青光墊在船下，混亂時一眼找得到自己
-    this.glow(COLOR.ship, x, y, 44, 0.42);
     // 重擊的冷卻環：滿一圈就能用；蓄力時變成往內收的白圈
     if (!world.demo) {
       const ready = 1 - p.heavyCd / Math.max(HEAVY.cooldown, world.gun.heavyCd);
-      ctx.lineWidth = 2.5;
-      ctx.strokeStyle = ready >= 1 ? COLOR.ship : '#6b83b8';
-      ctx.globalAlpha = ready >= 1 ? 0.5 : 0.75;
-      ctx.beginPath();
-      ctx.arc(x, y, 27, -Math.PI / 2, -Math.PI / 2 + TAU * ready);
-      ctx.stroke();
-      ctx.globalAlpha = 1;
-      if (p.charging) {
-        ctx.strokeStyle = '#ffffff';
-        ctx.lineWidth = 2 + p.charge * 3;
-        ctx.globalAlpha = 0.4 + p.charge * 0.6;
-        ctx.beginPath();
-        ctx.arc(x, y, lerp(58, 27, p.charge), 0, TAU);
-        ctx.stroke();
-        ctx.globalAlpha = 1;
-      }
+      line(ctx, disc(x, y, 36), OUT, 6);
+      const arc = new Path2D();
+      arc.arc(x, y, 36, -Math.PI / 2, -Math.PI / 2 + TAU * ready);
+      line(ctx, arc, ready >= 1 ? COLOR.ship : '#8f8bd0', 3);
+      if (p.charging) wire(ctx, disc(x, y, lerp(66, 36, p.charge)), p.charge >= 1 ? COLOR.pop : WHITE, 2.4 + p.charge * 3);
       this.drawGauge(world, x, y, o);
     }
 
-    const m = SHIP_MODELS[world.ship];
-    const { pen, kit } = this;
-    const c = Math.cos(p.aim);
-    const n = Math.sin(p.aim);
-    const spot = (px: number, py: number): [number, number] => [x + c * px - n * py, y + n * px + c * py];
-    const jet = world.ship === 'flare' ? 'torch' : 'jet';
-    const flick = fx.reduced ? 1 : 0.85 + 0.3 * Math.abs(Math.sin(o.time * 47));
-    // 船頭兩側的反衝噴口：開火時和砲口一起往前噴，船就往後退
-    if (fx.thrust > 0.05) {
-      for (const [vx, vy, va] of m.vents) this.stamp(jet, ...spot(vx, vy), p.aim + va, 0.42 * fx.thrust * flick, 0.42 * Math.min(1, fx.thrust));
-    }
-    if (fx.muzzle > 0) {
-      const big = 1 + fx.muzzlePower * 1.8;
-      ctx.globalAlpha = Math.min(1, fx.muzzle * 1.6);
-      for (const [mx, my] of m.muzzle) this.stamp(jet, ...spot(mx - 4, my), p.aim, 0.75 * big * (0.5 + 0.5 * fx.muzzle), 0.7 * big);
-    }
-    // 蓄力時砲口聚光
     const hold = Math.max(p.charging ? p.charge : 0, p.wind);
-    const blink = p.invuln > 0 && !fx.reduced && Math.floor(o.time * 16) % 2 === 0;
-    ctx.globalAlpha = blink ? 0.45 : 1;
-    // 砲管被每一發往後推；重錘蓄力時慢慢往後拉
-    const back = fx.muzzle * (3 + fx.muzzlePower * 6) + p.wind * 4;
-    const kick = fx.muzzle * (0.8 + fx.muzzlePower * 3);
-    if (world.gun.tail) pen.put(kit.gun(world.ship), ...spot(-1 + fx.muzzle * 3, 0), p.aim + Math.PI, 0.82);
-    pen.put(kit.gun(world.ship), ...spot(-back, 0), p.aim);
-    pen.put(kit.hull(world.ship, p.hp === 1 ? 2 : p.hp < p.maxHp ? 1 : 0), ...spot(-kick, 0), p.aim);
-    pen.reset();
-    ctx.globalAlpha = 1;
-    if (hold > 0) for (const [mx, my] of m.muzzle) this.glow('#bff6ff', ...spot(mx - back + 2, my), 7 + hold * 17, 0.95);
-    // 護盾：很久的無敵才畫罩子，受傷後的短暫無敵只閃爍
-    if (p.invuln > 1.6 && !world.demo) {
-      ctx.strokeStyle = ctx.fillStyle = COLOR.ship;
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      for (let i = 0; i <= 6; i++) ctx.lineTo(x + Math.cos((i * TAU) / 6 + o.time * 0.6) * 24, y + Math.sin((i * TAU) / 6 + o.time * 0.6) * 24);
-      ctx.globalAlpha = 0.1;
-      ctx.fill();
-      ctx.globalAlpha = 0.7;
-      ctx.stroke();
-      ctx.globalAlpha = 1;
-    }
-    // 衝撞裝甲：速度夠了，船前出現弓形震波
+    const wear: Wear = world.demo || p.hp >= p.maxHp ? 0 : p.hp === 1 ? 2 : 1;
+    const blink = (o.time * 0.29) % 1 < 0.035;
+    const face: ShipFace = fx.ouch > 0 ? 'ouch' : hold > 0.15 || fx.thrust > 0.55 ? 'fire' : blink ? 'blink' : wear === 2 ? 'worry' : 'calm';
+    // 急轉時身體跟著甩一下
+    const swing = Math.atan2(Math.sin(p.aim - this.aim), Math.cos(p.aim - this.aim));
+    this.aim = p.aim;
+    if (Math.abs(swing) > 0.8) fx.jelly.poke(p.aim + Math.PI / 2, 0.16);
+
+    const soft = fx.reduced ? 0.25 : 1;
     const speed = Math.hypot(p.vx, p.vy);
+    const kick = fx.muzzle * (1 + fx.muzzlePower * 5);
+    ctx.save();
+    ctx.translate(x - Math.cos(p.aim) * kick, y - Math.sin(p.aim) * kick);
+    // 蓄滿時發抖
+    if (hold > 0.6 && !fx.reduced) ctx.translate(Math.sin(o.time * 90) * hold, Math.cos(o.time * 77) * hold);
+    fx.jelly.apply(ctx, soft, Math.atan2(p.vy, p.vx), Math.min(0.13, speed / 4600));
+    if (hold > 0) squash(ctx, p.aim, 1 - 0.13 * hold * soft, 1 + 0.1 * hold * soft);
+    ctx.rotate(p.aim);
+    ctx.scale(SHIP_SIZE, SHIP_SIZE);
+    if (p.invuln > 0 && !fx.reduced && Math.floor(o.time * 16) % 2 === 0) ctx.globalAlpha = 0.45;
+    drawShip(ctx, this.art, {
+      id: world.ship, wear, face, tail: world.gun.tail, beat: Math.floor(o.time * 30),
+      back: fx.muzzle * (4 + fx.muzzlePower * 8) + p.wind * 5, muzzle: fx.muzzle > 0.08 ? (0.45 + 0.55 * fx.muzzle) * (1 + fx.muzzlePower * 0.7) : 0, thrust: fx.thrust,
+    });
+    // 蓄力時砲口聚出一顆星
+    if (hold > 0) this.put(this.art.get('spark'), 34, 0, o.time * 6, 0.35 + hold * 0.7);
+    ctx.restore();
+
+    // 護盾：很久的無敵才畫泡泡，受傷後的短暫無敵只閃爍
+    if (p.invuln > 1.6 && !world.demo) {
+      const wob = fx.reduced ? 0 : Math.sin(o.time * 7) * 0.05;
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.scale(1 + wob, 1 - wob);
+      ctx.globalAlpha = 0.2;
+      fill(ctx, disc(0, 0, 31), COLOR.ship);
+      ctx.setLineDash([30, 9]);
+      ctx.lineDashOffset = o.time * 40;
+      wire(ctx, disc(0, 0, 31), WHITE, 3.4);
+      ctx.setLineDash([]);
+      ctx.restore();
+    }
+    // 衝撞裝甲：速度夠了，船前頂著一道弓形衝擊波
     if (world.gun.ramDmg > 0 && speed >= ramSpeedNow(world)) {
-      const a = Math.atan2(p.vy, p.vx);
-      ctx.strokeStyle = '#ffffff';
-      for (const [r, w, al] of [[24, 3.4, 0.9], [30, 1.8, 0.45]] as const) {
-        ctx.lineWidth = w;
-        ctx.globalAlpha = al;
-        ctx.beginPath();
-        ctx.arc(x, y, r, a - 0.85, a + 0.85);
-        ctx.stroke();
-      }
-      ctx.globalAlpha = 1;
+      const push = 1 + 0.06 * Math.sin(o.time * 40);
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(Math.atan2(p.vy, p.vx));
+      ctx.scale(push, push);
+      line(ctx, 'M8 -34C34 -26 40 -10 42 0C40 10 34 26 8 34C24 20 27 10 27 0C27 -10 24 -20 8 -34Z', OUT, 6);
+      fill(ctx, 'M8 -34C34 -26 40 -10 42 0C40 10 34 26 8 34C24 20 27 10 27 0C27 -10 24 -20 8 -34Z', COLOR.pop);
+      ctx.restore();
     }
   }
 
@@ -775,20 +706,16 @@ export class Renderer {
     const { ctx } = this;
     const path = forecast(world);
     if (path.length === 0) return;
-    ctx.fillStyle = ctx.strokeStyle = COLOR.ship;
+    const dots = new Path2D();
     path.forEach((q, i) => {
-      ctx.globalAlpha = 0.75 - (i / path.length) * 0.5;
-      ctx.beginPath();
-      ctx.arc(q.x, q.y, 3, 0, TAU);
-      ctx.fill();
+      const r = 4 - (i / path.length) * 2;
+      dots.moveTo(q.x + r, q.y);
+      dots.arc(q.x, q.y, r, 0, TAU);
     });
+    line(ctx, dots, OUT, 3.6);
+    fill(ctx, dots, WHITE);
     const end = path.at(-1)!;
-    ctx.globalAlpha = 0.6;
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.arc(end.x, end.y, 12, 0, TAU);
-    ctx.stroke();
-    ctx.globalAlpha = 1;
+    wire(ctx, disc(end.x, end.y, 13), COLOR.ship, 3);
   }
 
   /** 重錘的蓄力、火舌的熱度，畫在船旁邊，不用移開視線 */
@@ -799,91 +726,97 @@ export class Renderer {
       const full = p.wind >= 1;
       const c = Math.cos(p.aim);
       const s = Math.sin(p.aim);
-      // 瞄準線越長代表力道越大，蓄滿時變粗
-      ctx.strokeStyle = '#ffffff';
-      ctx.globalAlpha = full ? 0.95 : 0.55;
-      ctx.lineWidth = full ? 5 : 3;
-      ctx.beginPath();
-      ctx.moveTo(x + c * 40, y + s * 40);
-      ctx.lineTo(x + c * (40 + 50 * p.wind), y + s * (40 + 50 * p.wind));
-      ctx.stroke();
-      ctx.globalAlpha = 1;
+      // 箭頭越長代表力道越大，蓄滿時變黃
+      const tip = 48 + 50 * p.wind;
+      const arrow = new Path2D();
+      arrow.moveTo(x + c * 46, y + s * 46);
+      arrow.lineTo(x + c * tip, y + s * tip);
+      arrow.moveTo(x + c * (tip - 9) - s * 9, y + s * (tip - 9) + c * 9);
+      arrow.lineTo(x + c * tip, y + s * tip);
+      arrow.lineTo(x + c * (tip - 9) + s * 9, y + s * (tip - 9) - c * 9);
+      wire(ctx, arrow, full ? COLOR.pop : WHITE, full ? 5 : 3.4);
     }
     if (p.heat > 0.02) {
       const { heat } = world.gun;
-      ctx.lineWidth = 5;
-      ctx.strokeStyle = '#2a3866';
-      ctx.beginPath();
-      ctx.arc(x, y, 36, 0, TAU);
-      ctx.stroke();
-      ctx.strokeStyle = p.hot ? (Math.sin(o.time * 24) > 0 ? '#ffffff' : '#8fa3d1') : p.heat > 0.75 ? '#ffffff' : COLOR.flame;
-      ctx.beginPath();
-      ctx.arc(x, y, 36, -Math.PI / 2, -Math.PI / 2 + TAU * p.heat);
-      ctx.stroke();
+      wire(ctx, disc(x, y, 45), '#4b4180', 2, 0.8);
+      const arc = new Path2D();
+      arc.arc(x, y, 45, -Math.PI / 2, -Math.PI / 2 + TAU * p.heat);
+      wire(ctx, arc, p.hot ? (Math.sin(o.time * 24) > 0 ? WHITE : '#8f8bd0') : p.heat > 0.75 ? COLOR.pop : COLOR.flame, 5);
       if (p.hot && heat) {
         // 退到這條刻度就能再噴
         const a = -Math.PI / 2 + TAU * heat.resume;
-        ctx.strokeStyle = COLOR.shard;
-        ctx.beginPath();
-        ctx.moveTo(x + Math.cos(a) * 30, y + Math.sin(a) * 30);
-        ctx.lineTo(x + Math.cos(a) * 43, y + Math.sin(a) * 43);
-        ctx.stroke();
+        const mark = new Path2D();
+        mark.moveTo(x + Math.cos(a) * 38, y + Math.sin(a) * 38);
+        mark.lineTo(x + Math.cos(a) * 53, y + Math.sin(a) * 53);
+        wire(ctx, mark, COLOR.shard, 4);
       }
     }
   }
 
+  /** 震波：墨線夾著一圈實色，越擴越細 */
   private drawRings(fx: Effects): void {
-    const { ctx } = this;
     for (const r of fx.rings) {
       const k = 1 - r.life / r.max;
-      ctx.globalAlpha = (1 - k) * 0.8;
-      ctx.strokeStyle = r.color;
-      ctx.lineWidth = r.width * (1 - k) + 0.5;
-      ctx.beginPath();
-      ctx.arc(r.x, r.y, lerp(r.r, r.to, 1 - (1 - k) ** 3), 0, TAU);
-      ctx.stroke();
+      const w = r.width * (1 - k) ** 0.8;
+      const p = disc(r.x, r.y, lerp(r.r, r.to, 1 - (1 - k) ** 3));
+      line(this.ctx, p, OUT, w + 3 * (1 - k));
+      line(this.ctx, p, r.color, w);
     }
-    ctx.globalAlpha = 1;
   }
 
   private drawPopups(fx: Effects): void {
     const { ctx } = this;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
     for (const p of fx.popups) {
-      ctx.globalAlpha = clamp(p.life * 2.6, 0, 0.9);
-      ctx.fillStyle = p.color;
-      ctx.font = `700 ${p.size}px system-ui, sans-serif`;
-      if (this.flip) {
-        // 座標對調會讓文字鏡射，這裡再對調一次轉正
-        ctx.save();
-        ctx.translate(p.x, p.y);
-        ctx.transform(0, 1, 1, 0, 0, 0);
-        ctx.fillText(p.text, 0, 0);
-        ctx.restore();
-      } else ctx.fillText(p.text, p.x, p.y);
+      // 彈出來，最後縮掉
+      const age = p.max - p.life;
+      const s = (1 - boing(age * 1.3) * 0.6) * clamp(p.life * 7, 0, 1);
+      if (s < 0.05) continue;
+      const word = this.word(p.text, p.size, p.color);
+      this.upright(p.x, p.y, () => {
+        ctx.scale(s, s);
+        stamp(ctx, word);
+      });
     }
-    ctx.globalAlpha = 1;
+  }
+  /** 有墨線的字很貴，畫一次就留著；分數常常重複 */
+  private word(text: string, size: number, color: string): Sprite {
+    const k = this.dpr * this.scale;
+    const key = `${text}/${Math.round(size)}/${color}/${k}`;
+    let p = this.words.get(key);
+    if (p) return p;
+    const { ctx } = this;
+    const font = `900 ${Math.round(size)}px ${FONT}`;
+    ctx.font = font;
+    const w = ctx.measureText(text).width + size * 0.5 + 8;
+    const h = size * 1.7;
+    const [c, g] = sheet(w * k, h * k);
+    g.setTransform(k, 0, 0, k, (w / 2) * k, (h / 2) * k);
+    g.font = font;
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.strokeStyle = OUT;
+    g.lineWidth = 3 + size * 0.18;
+    g.strokeText(text, 0, 0);
+    g.fillStyle = color;
+    g.fillText(text, 0, 0);
+    if (this.words.size > 30) this.words.clear();
+    p = { c, x: -w / 2, y: -h / 2, w: c.width / k, h: c.height / k };
+    this.words.set(key, p);
+    return p;
   }
 
   private drawCrosshair(x: number, y: number, world: World): void {
     const { ctx } = this;
     const ready = world.player.heavyCd === 0;
-    ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 2;
-    ctx.globalAlpha = 0.9;
-    ctx.beginPath();
+    const d = new Path2D();
     for (let i = 0; i < 4; i++) {
       const a = (i * TAU) / 4;
-      ctx.moveTo(x + Math.cos(a) * 7, y + Math.sin(a) * 7);
-      ctx.lineTo(x + Math.cos(a) * 14, y + Math.sin(a) * 14);
+      d.moveTo(x + Math.cos(a) * 9, y + Math.sin(a) * 9);
+      d.lineTo(x + Math.cos(a) * 17, y + Math.sin(a) * 17);
     }
-    ctx.stroke();
-    ctx.fillStyle = ready ? COLOR.ship : '#ffffff';
-    ctx.beginPath();
-    ctx.arc(x, y, 2, 0, TAU);
-    ctx.fill();
-    ctx.globalAlpha = 1;
+    wire(ctx, d, WHITE, 3.4);
+    line(ctx, disc(x, y, 2.4), OUT, 4);
+    fill(ctx, disc(x, y, 2.4), ready ? COLOR.pop : WHITE);
   }
 
   /** 開始畫面：標出子彈方向和船的方向相反 */
@@ -896,40 +829,30 @@ export class Renderer {
     const a = Math.atan2(p.vy, p.vx);
     ctx.save();
     ctx.globalAlpha = clamp((speed - 90) / 140, 0, 1);
-    ctx.strokeStyle = ctx.fillStyle = COLOR.shard;
-    ctx.lineWidth = 4;
-    const x0 = p.x + Math.cos(a) * 40;
-    const y0 = p.y + Math.sin(a) * 40;
-    const x1 = p.x + Math.cos(a) * 86;
-    const y1 = p.y + Math.sin(a) * 86;
-    ctx.beginPath();
-    ctx.moveTo(x0, y0);
-    ctx.lineTo(x1, y1);
-    ctx.moveTo(x1 - Math.cos(a - 0.7) * 14, y1 - Math.sin(a - 0.7) * 14);
-    ctx.lineTo(x1, y1);
-    ctx.lineTo(x1 - Math.cos(a + 0.7) * 14, y1 - Math.sin(a + 0.7) * 14);
-    ctx.stroke();
-    ctx.font = '700 17px "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", system-ui, sans-serif';
+    const x0 = p.x + Math.cos(a) * 46;
+    const y0 = p.y + Math.sin(a) * 46;
+    const x1 = p.x + Math.cos(a) * 94;
+    const y1 = p.y + Math.sin(a) * 94;
+    const arrow = new Path2D();
+    arrow.moveTo(x0, y0);
+    arrow.lineTo(x1, y1);
+    arrow.moveTo(x1 - Math.cos(a - 0.7) * 16, y1 - Math.sin(a - 0.7) * 16);
+    arrow.lineTo(x1, y1);
+    arrow.lineTo(x1 - Math.cos(a + 0.7) * 16, y1 - Math.sin(a + 0.7) * 16);
+    line(ctx, arrow, OUT, 11);
+    line(ctx, arrow, COLOR.shard, 5.5);
+    ctx.font = `900 18px ${FONT}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    const label = (text: string, x: number) => ctx.fillText(text, clamp(x, 50, world.w - 50), p.y - 32);
-    label('船飛這邊', p.x + Math.cos(a) * 66);
-    ctx.fillStyle = COLOR.ship;
-    label('子彈打這邊', p.x + Math.cos(p.aim) * 82);
+    const label = (text: string, x: number, c: string) => {
+      ctx.strokeStyle = OUT;
+      ctx.lineWidth = 6;
+      ctx.strokeText(text, clamp(x, 56, world.w - 56), p.y - 40);
+      ctx.fillStyle = c;
+      ctx.fillText(text, clamp(x, 56, world.w - 56), p.y - 40);
+    };
+    label('船飛這邊', p.x + Math.cos(a) * 72, COLOR.shard);
+    label('子彈打這邊', p.x + Math.cos(p.aim) * 84, COLOR.flame);
     ctx.restore();
-  }
-
-  /** 受擊與只剩一格時的紅色邊緣。畫在敵人和船的下面，才不會遮住它們。 */
-  private drawDanger(world: World, fx: Effects, o: FrameOptions): void {
-    const { ctx } = this;
-    const low = world.player.hp === 1 && !world.over && !world.demo ? 0.22 + (fx.reduced ? 0 : Math.sin(o.time * 5) * 0.06) : 0;
-    const red = Math.max(low, fx.hurtFlash * (fx.reduced ? 0.25 : 0.7));
-    if (red > 0) {
-      ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-      ctx.globalAlpha = red;
-      ctx.drawImage(this.art.vignette(), 0, 0, this.cssW, this.cssH);
-      ctx.globalAlpha = 1;
-      this.pen.reset();
-    }
   }
 }

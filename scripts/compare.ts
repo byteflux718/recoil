@@ -1,10 +1,9 @@
-// 新舊美術對照：同一個場面、同一個種子，兩個打包檔各截一張，再左右併排。
-// 用法：node scripts/compare.ts <舊的 html> [場面名稱開頭 ...]；新的固定是 dist/index.html，輸出到 artifacts/compare/。
-// 舊的 html 寫 - 就只截新版、不併排，修改素材時比較快。
+// 新舊美術對照：同一個場面、同一個種子，每個打包檔各截一張，再左右併排。
+// 用法：node scripts/compare.ts <名稱=舊的 html，可用逗號接好幾個> [場面名稱開頭 ...]；新的固定是 dist/index.html，輸出到 artifacts/compare/。
+// 舊版的截圖會留著重複使用。第一個參數寫 - 就只截新版、不併排，修改素材時比較快。
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { basename, resolve } from 'node:path';
 import { chromium, type Page } from 'playwright';
-import { LAYOUT } from './styles/kit.ts';
 
 const [old, ...only] = process.argv.slice(2);
 const OUT = 'artifacts/compare';
@@ -77,6 +76,18 @@ const CHAOS: Scene = {
   zones: [[0.68, 0.72, 84, 0.6]], up: { scatter: 2, ricochet: 1, trail: 1 },
   events: Array.from({ length: 6 }, (_, i) => [kill(KINDS[i % 4]!, h(i, 21), 0.2 + 0.5 * h(i, 22)), kill(KINDS[(i + 1) % 4]!, h(i, 23), 0.2 + 0.6 * h(i, 24)), shot(1)]), wait: 60,
 };
+/** 當初挑風格用的樣張場面，成品要和 artifacts/styles/b-scene.png 對得上 */
+const SAMPLE: Scene = {
+  view: PHONE, wave: 4, at: [0.46, 0.83], aim: -1.25, hp: 3, boss: { mode: 'rest', k: 0.35, hp: 0.78 }, bossAt: [0.52, 0.32],
+  foes: [
+    ['seeker', 0.17, 0.43, 1, 'move', 0.12], ['seeker', 0.86, 0.6, 2.3, 'move', 0.12], ['gunner', 0.85, 0.44, 2.25, 'aim', 0.12], ['splitter', 0.24, 0.6, 1.05, 'aim', 0.12],
+    ['splitter', 0.8, 0.76, 3.6, 'move', 0.12], ['mini', 0.55, 0.55, 1.5, 'move', 0.12], ['mini', 0.1, 0.74, 0.3, 'move', 0.12],
+  ],
+  shots: [[0.49, 0.765, -1.25], [0.515, 0.715, -1.25], [0.54, 0.665, -1.25], [0.565, 0.615, -1.25]],
+  bullets: [[0.33, 0.5], [0.66, 0.47], [0.75, 0.66], [0.4, 0.68], [0.62, 0.83], [0.2, 0.86], [0.92, 0.88], [0.45, 0.42]],
+  shards: [[0.3, 0.79], [0.72, 0.9], [0.12, 0.53]], up: { scatter: 1, tail: 1, mine: 1 },
+  events: [[shot(1)], [kill('gunner', 0.64, 0.7)], [shot(1)]], wait: 900,
+};
 const SCENES: Record<string, Scene> = {
   'ship-comet': close('comet', 1), 'ship-puck': close('puck', 2.6), 'ship-flare': close('flare', 0.56), 'ship-hammer': close('hammer', 4.8),
   'hurt-comet': { ...close('comet', 1, 1), wait: 900 }, 'hurt-hammer': { ...close('hammer', 4.8, 1), wait: 900 },
@@ -85,12 +96,7 @@ const SCENES: Record<string, Scene> = {
   'portrait-chaos': CHAOS, 'desktop-chaos': { ...CHAOS, view: DESK, wave: 7, ship: 'flare' },
   'boss-1-rest': bossScene(PHONE, 'rest', 0.3), 'boss-2-ring': bossScene(PHONE, 'ring', 0.75), 'boss-3-inhale': bossScene(PHONE, 'inhale', 0.6),
   'boss-4-barrage-rage': { ...bossScene(PHONE, 'barrage', 0.6, true), zones: [[0.3, 0.86, 84, 0.7], [0.66, 0.8, 84, 0.3]] }, 'boss-5-ring-rage': bossScene(DESK, 'ring', 0.5, true), 'boss-6-intro': bossScene(DESK, 'intro', 0.7), 'boss-7-inhale-land': bossScene(LAND, 'inhale', 0.7, true),
-  // 風格樣張的同一個場面
-  style: {
-    view: PHONE, wave: 4, at: LAYOUT.ship.at as [number, number], aim: LAYOUT.ship.aim, hp: 3, boss: { mode: 'rest', k: LAYOUT.boss.k, hp: 0.78 }, bossAt: LAYOUT.boss.at as [number, number],
-    foes: LAYOUT.foes.map(([k, x, y, a, st]) => [k, x, y, a, st, 0.12] as Foe), shots: LAYOUT.shots, bullets: LAYOUT.bullets, shards: LAYOUT.shards, up: { scatter: 1, tail: 1, mine: 1 },
-    events: [[shot(1)], [kill(LAYOUT.boom.kind, ...LAYOUT.boom.at)], [shot(1)]], wait: 900,
-  },
+  style: SAMPLE,
   'ui-title-portrait': { view: PHONE, ui: 'title' }, 'ui-title-desktop': { view: DESK, ui: 'title' }, 'ui-title-landscape': { view: LAND, ui: 'title' },
   'ui-ships-portrait': { view: PHONE, ui: 'ships' }, 'ui-ships-desktop': { view: DESK, ui: 'ships' }, 'ui-ships-landscape': { view: LAND, ui: 'ships' },
   'ui-pick-portrait': { view: PHONE, ui: 'pick' }, 'ui-pick-desktop': { view: DESK, ui: 'pick' }, 'ui-pick-landscape': { view: LAND, ui: 'pick' },
@@ -122,8 +128,7 @@ async function screen(p: Page, ui: string, name: string): Promise<void> {
   if (ui === 'title') return void (await p.waitForTimeout(4200));
   if (ui === 'ships') {
     await p.click('#to-ships');
-    await p.waitForTimeout(300);
-    return void (await p.waitForFunction(() => !document.querySelector('#ship-list [data-hull]')));
+    return void (await p.waitForTimeout(300));
   }
   await p.click('#start');
   await p.evaluate((u) => {
@@ -173,16 +178,8 @@ function stage(s: Scene): void {
   w.gun = g.loadout(w.upgrades, w.ship);
   w.wave = s.wave ?? 1;
   w.waveNew = false;
-  if (r.space) {
-    // 跳波太突然，素材會來不及；正常玩時早就分段準備好了，所以這裡直接補齊
-    r.space.now = null;
-    r.space.prepare(w.wave, r.cssW, r.cssH, r.dpr, Infinity);
-    if (s.boss) r.hole.prepare(r.kit.s, Infinity);
-    r.space.draw(r.ctx, w.wave, r.cssW, r.cssH, r.dpr, 0, 0, 9);
-    w.offer = [];
-    for (let i = 0; i < 130; i++) r.warm(w);
-    w.offer = null;
-  }
+  // 跳波太突然，背景還在換、貼圖還沒畫好；先空畫到就緒
+  for (let i = 0; i < 400 && r.settled && !r.settled(w); i++) r.draw(w, fx, { alpha: 1, crosshair: null, demo: false, time: performance.now() / 1000 + i / 30 });
   w.score = 21600;
   w.combo = 14;
   w.comboT = 2;
@@ -226,17 +223,21 @@ const t0 = Date.now();
 async function run(name: string, s: Scene): Promise<void> {
   const now = await take('dist/index.html', s, `${name}.new`);
   if (old === '-') return;
-  const before = `${OUT}/${name}.old.png`;
-  if (!existsSync(before)) await take(old!, s, `${name}.old`);
+  const all: [string, string][] = [];
+  for (const [label, file] of old!.split(',').map((x) => x.split('=') as [string, string])) {
+    const before = `${name}.${basename(file, '.html')}`;
+    if (!existsSync(`${OUT}/${before}.png`)) await take(file, s, before);
+    all.push([label, `${OUT}/${before}.png`]);
+  }
+  all.push(['新版', now]);
   // 併排加標籤
   const uri = (f: string) => `data:image/png;base64,${readFileSync(f).toString('base64')}`;
-  const { width, height } = name === 'ui-share-card' ? { width: 1080, height: 1080 } : (s.view as typeof PHONE).viewport;
+  const { width } = name === 'ui-share-card' ? { width: 1080 } : (s.view as typeof PHONE).viewport;
   const dpr = name === 'ui-share-card' ? 1 : (s.view as typeof PHONE).deviceScaleFactor;
-  const wide = width > height;
-  const c = await browser.newContext({ viewport: { width: wide && width > 900 ? width : width * 2 + 12, height: 100 }, deviceScaleFactor: dpr });
+  const half = width > 900 ? (width - 12) / 2 : width;
+  const c = await browser.newContext({ viewport: { width: (half + 12) * all.length - 12, height: 100 }, deviceScaleFactor: dpr });
   const page = await c.newPage();
-  const half = wide && width > 900 ? (width - 12) / 2 : width;
-  await page.setContent(`<body style="margin:0;background:#fff;display:flex;gap:12px;font:700 20px 'Noto Sans CJK TC',sans-serif">${[['舊版', before], ['新版', now]].map(([t, f]) => `<div><div style="padding:6px 10px">${t}</div><img src="${uri(f!)}" style="display:block;width:${half}px"></div>`).join('')}`);
+  await page.setContent(`<body style="margin:0;background:#fff;display:flex;gap:12px;font:700 20px 'Noto Sans CJK TC',sans-serif">${all.map(([t, f]) => `<div><div style="padding:6px 10px">${t}</div><img src="${uri(f)}" style="display:block;width:${half}px"></div>`).join('')}`);
   await page.screenshot({ path: `${OUT}/${name}.png`, fullPage: true });
   await c.close();
 }

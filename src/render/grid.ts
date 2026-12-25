@@ -62,10 +62,10 @@ export class Grid {
   }
 
   /** 靜止時是很淡的塵點，被推動時拉成短線 */
-  draw(ctx: CanvasRenderingContext2D): void {
+  draw(ctx: CanvasRenderingContext2D, color: string): void {
     const { d, cols, rows, gx, gy } = this;
     ctx.lineCap = 'round';
-    ctx.strokeStyle = '#8fa8c8';
+    ctx.strokeStyle = color;
     for (const moving of [false, true]) {
       ctx.beginPath();
       for (let r = 1; r < rows - 1; r++) {
@@ -84,8 +84,8 @@ export class Grid {
           ctx.lineTo(x - vx * k + 0.01, y - vy * k);
         }
       }
-      ctx.globalAlpha = moving ? 0.5 : 0.2;
-      ctx.lineWidth = moving ? 1.5 : 1.7;
+      ctx.globalAlpha = moving ? 0.6 : 0.28;
+      ctx.lineWidth = moving ? 2.4 : 2;
       ctx.stroke();
     }
     ctx.globalAlpha = 1;

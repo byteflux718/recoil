@@ -23,11 +23,8 @@ for (const file of process.argv.slice(2)) {
       const look = () => {
         const r = w.__recoil?.renderer;
         const mark = (k: string, ok: boolean) => { if (ok) w.seen[k] ??= Math.round(performance.now()); };
-        if (r?.space) {
-          mark('船', r.kit.ready(w.__recoil.world?.ship ?? 'comet'));
-          mark('背景', r.space.shows(1));
-          mark('換船縮圖', !!document.querySelector('#to-ships image'));
-        }
+        if (r?.settled && w.__recoil.world) mark('全部素材', r.settled(w.__recoil.world));
+        mark('換船縮圖', !!document.querySelector('#to-ships image'));
         if (performance.now() < 6000) raf(look);
       };
       raf(look);

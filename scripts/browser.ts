@@ -50,6 +50,40 @@ export const phaseIs = (p: Page, phase: string, timeout = 60000) =>
   p.waitForFunction((x) => (window as any).__recoil.phase === x, phase, { timeout });
 /** 這一波馬上結束，不用等 */
 export const endWave = (p: Page) => p.evaluate(() => { const w = (window as any).__recoil.world; w.player.invuln = 5; w.waveT = 0; });
+/**
+ * 記下每一槍的遊戲時間和之後的最高船速，並讓場上一直沒有敵人，船放在中央不動。
+ * 檢查「有沒有開槍、有沒有被推動」時用它：看遊戲裡發生的事，不看過了幾毫秒，機器忙的時候也不會誤判。
+ */
+export const watchShots = (p: Page) =>
+  p.evaluate(() => {
+    const g = (window as any).__recoil;
+    const log = ((window as any).log = { shots: [] as number[], peak: 0, x: 0, y: 0 });
+    const w = g.world;
+    const pl = w.player;
+    Object.assign(pl, { x: w.w / 2, y: w.h / 2, px: w.w / 2, py: w.h / 2, vx: 0, vy: 0 });
+    Object.assign(log, { x: pl.x, y: pl.y });
+    // 刪掉蓋上去的那一層，原本的 consume 就回來了
+    delete g.fx.consume;
+    const consume = g.fx.consume.bind(g.fx);
+    g.fx.consume = (events: any[]) => {
+      const now = (window as any).log;
+      const { world } = g;
+      for (const e of events) if (e.type === 'shot') now.shots.push(world.t);
+      now.peak = Math.max(now.peak, Math.hypot(world.player.vx, world.player.vy));
+      world.enemies.length = world.warnings.length = world.enemyShots.length = 0;
+      consume(events);
+    };
+  });
+/** 看完了，敵人恢復正常出現 */
+export const unwatchShots = (p: Page) => p.evaluate(() => { delete (window as any).__recoil.fx.consume; });
+/** 從 watchShots 開始到現在的紀錄 */
+export const shotLog = (p: Page) =>
+  p.evaluate(() => {
+    const { shots, peak, x, y } = (window as any).log;
+    const { world: w } = (window as any).__recoil;
+    return { shots: shots as number[], peak: peak as number, moved: Math.hypot(w.player.x - x, w.player.y - y), v: Math.hypot(w.player.vx, w.player.vy), wind: w.player.wind, interval: w.gun.interval };
+  });
+
 /** 卡片文字有沒有超出卡片或畫面，最小字級多大 */
 export const cardLayout = (p: Page) =>
   p.evaluate(() => {

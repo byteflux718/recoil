@@ -5,7 +5,7 @@ import { skilledBot } from '../src/sim/bots.ts';
 import { DAILY_ARENA, dayShip, dayText, parseDay } from '../src/sim/daily.ts';
 import { SHIP_IDS } from '../src/sim/ships.ts';
 import type { World } from '../src/sim/types.ts';
-import { check, endWave, finish, open, phaseIs, shot, state } from './browser.ts';
+import { check, endWave, finish, open, phaseIs, shot, shotLog, state, watchShots } from './browser.ts';
 
 const part = process.argv[2]!;
 const PHONE = { hasTouch: true, isMobile: true, deviceScaleFactor: 2 };
@@ -239,11 +239,24 @@ async function feel(): Promise<void> {
   await touch('touchMove', 190, 660);
   await h.waitForTimeout(700);
   await shot(h, 'hammer-landing');
-  await touch('touchMove', 152, 688);
-  await touch('touchEnd', 152, 688);
-  await h.waitForTimeout(150);
-  const c = await h.evaluate(() => { const w = (window as any).__recoil.world; return { wind: w.player.wind, shots: w.shots.length, v: Math.hypot(w.player.vx, w.player.vy) }; });
-  check('觸控重錘：拖回中心放開就取消，不會開砲', c.wind === 0 && c.shots === 0 && c.v < 5, c);
+  const wound = () => h.waitForFunction(() => (window as any).__recoil.world.player.wind > 0.5);
+  const release = async (x: number, y: number) => {
+    await wound();
+    await watchShots(h);
+    await touch('touchMove', x, y);
+    await touch('touchEnd', x, y);
+    // 等遊戲裡過了半秒，不是牆上的時鐘
+    await h.evaluate(() => ((window as any).until = (window as any).__recoil.world.t + 0.5));
+    await h.waitForFunction(() => (window as any).__recoil.world.t >= (window as any).until);
+    return shotLog(h);
+  };
+  const c = await release(152, 688);
+  check('觸控重錘：拖回中心放開就取消，不會開砲', c.wind === 0 && c.shots.length === 0 && c.peak < 5 && c.moved < 5, c);
+  // 對照：同樣蓄力，在外面放開就要開一砲、把船推出去
+  await touch('touchStart', 150, 690);
+  await touch('touchMove', 190, 660);
+  const d = await release(190, 660);
+  check('觸控重錘：在外面放開就開一砲', d.wind === 0 && d.shots.length === 1 && d.peak > 100, d);
   await h.close();
 
   const o = await open(PORTRAIT, 'debug&daily=2026-12-25', withSave({ version: 1, days: { '2026-12-25': { best: 12340, tries: 2 } }, lastDay: 20812, streak: 1, dailies: 2 }), '2026-12-25T08:00:00Z');

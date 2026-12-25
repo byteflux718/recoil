@@ -61,10 +61,11 @@ for (let i = 0; i < Number(rounds); i++) {
         return [n, worst];
       };
       const [cold, worst] = await measure();
-      // 補算完：背景換好、不再有素材要做
+      // 背景換好、不再有素材要做。立體版（r.space）和現在的版本問法不同，最舊的版本沒有素材
       const r = g.renderer;
       const t = performance.now();
-      while (performance.now() - t < 20000 && r.space && !(r.settled ? r.settled(w) : r.space.shows(4) && r.kit.warm(w.ship) === false)) await sleep(100);
+      const ready = () => (r.settled ? r.settled(w) : !r.space || (r.space.shows(4) && r.kit.warm(w.ship) === false));
+      while (performance.now() - t < 20000 && !ready()) await sleep(100);
       await sleep(1500);
       const [warm] = await measure();
       return { cold, warm, worst };
