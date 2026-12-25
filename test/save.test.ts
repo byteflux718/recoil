@@ -199,6 +199,31 @@ describe('瀏覽器的存檔', () => {
     for (const [k, v] of Object.entries(old)) expect(store.get(k)).toBe(v);
   });
 
+  it('換成新格式後又玩了舊版：比較好的紀錄併進來；沒再玩就不會重複併', async () => {
+    const day = (best: number, tries: number) => ({ '2026-12-25': { best, tries, rules: 2, old: 0 } });
+    const old = (o: object) => store.set('recoil.save', JSON.stringify({ version: 1, wave: 3, ship: 'puck', lastDay: 20812, streak: 1, days: day(500, 1), ...o }));
+    old({});
+    store.set('recoil.best', '1000');
+    const s = await open();
+    const p = s.loadProgress();
+    p.best[RULES] = 50;
+    p.wave = 9;
+    p.ship = 'comet';
+    p.levels['w1-1'] = { stars: [true, false, false], bestTime: 9, tries: 1 };
+    s.saveProgress(p);
+    expect(s.loadProgress()).toMatchObject({ wave: 9, ship: 'comet', best: { 2: 1000, [RULES]: 50 } });
+    // 在舊版打出新紀錄、解鎖、連續兩天
+    old({ wave: 5, bosses: 1, days: { ...day(900, 3), '2026-12-26': { best: 70, tries: 1, rules: 2, old: 0 } }, lastDay: 20813, streak: 2 });
+    store.set('recoil.best', '3000');
+    const q = s.loadProgress();
+    expect(q).toMatchObject({ wave: 9, bosses: 1, ship: 'comet', best: { 2: 3000, [RULES]: 50 }, lastDay: 20813, streak: 2, levels: p.levels });
+    expect(q.days['2026-12-25']).toEqual({ best: { 2: 900 }, tries: 3 });
+    expect(q.days['2026-12-26']!.best[2]).toBe(70);
+    // 還原別台的備份：這台的舊紀錄不會混進去
+    s.saveProgress({ ...newProgress(), wave: 2, legacy: '別台' });
+    expect(s.loadProgress()).toMatchObject({ wave: 2, bosses: 0, best: {} });
+  });
+
   it('壞掉或比較新的存檔，蓋掉之前先另外留一份', async () => {
     store.set('recoil.best', '888');
     store.set('recoil.data', '{broken');

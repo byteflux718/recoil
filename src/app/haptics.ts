@@ -1,9 +1,10 @@
 import type { GameEvent } from '../sim/types.ts';
 
-/** 手機震動。只有重擊、受傷、擊破頭目這幾個時刻會震，平常開槍和擊殺都不震。 */
+/** 手機震動。只有重擊、受傷、貨艙受傷、擊破頭目這幾個時刻會震，平常開槍和擊殺都不震。 */
 const FEEL: Partial<Record<GameEvent['type'], { pattern: number[]; rank: number }>> = {
   heavy: { pattern: [22], rank: 1 },
   bossRage: { pattern: [30, 40, 30], rank: 2 },
+  cargoHurt: { pattern: [30, 45, 30], rank: 2 },
   hurt: { pattern: [55], rank: 3 },
   bossDown: { pattern: [40, 50, 40, 50, 110], rank: 4 },
   death: { pattern: [90, 40, 130], rank: 5 },
@@ -26,7 +27,7 @@ export class Haptics {
   }
   /** 設定畫面的說明 */
   static get note(): string {
-    if (Haptics.supported) return '重擊、受傷、擊破頭目時震一下';
+    if (Haptics.supported) return '重擊、受傷、貨艙受傷、擊破頭目時震一下';
     const apple = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
     return apple ? 'iPhone 和 iPad 的瀏覽器不支援震動' : '這台裝置或瀏覽器不支援震動';
   }

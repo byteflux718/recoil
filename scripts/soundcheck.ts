@@ -1,17 +1,20 @@
 // 量音效和音樂。全部用離線渲染，不用耳朵，也不受機器快慢影響。
 // 用法：node scripts/soundcheck.ts sfx [舊版.html]   每種音效比連射聲突出多少（可以和舊版對照）
 //       node scripts/soundcheck.ts music [title|battle|boss|game ...]   把音樂錄成 artifacts/sound/*.wav，檢查接縫、破音、音量
-import { mkdirSync, writeFileSync } from 'node:fs';
+//       node scripts/soundcheck.ts levels [關卡編號 ...]   照三星操作紀錄打每一關，連音樂一起錄，看事件密集時會不會破音
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { chromium, type Page } from 'playwright';
 import { newSettings } from '../src/app/settings.ts';
 import { song, songSeconds, type SongId } from '../src/app/sound/score.ts';
 import { tensionOf } from '../src/app/sound/tension.ts';
 import { randomPick, skilledBot } from '../src/sim/bots.ts';
+import { LEVELS } from '../src/sim/campaign.ts';
 import { STEP } from '../src/sim/config.ts';
+import { replay, type Log } from '../src/sim/pilot.ts';
 import type { GameEvent } from '../src/sim/types.ts';
 import { choose } from '../src/sim/waves.ts';
-import { createWorld, step } from '../src/sim/world.ts';
+import { createLevelWorld, createWorld, step } from '../src/sim/world.ts';
 
 const [what, ...rest] = process.argv.slice(2);
 const OUT = 'artifacts/sound';
@@ -104,11 +107,15 @@ async function sfx(files: string[]): Promise<void> {
   const at = { x: 0, y: 0, aim: 0, angle: 0, power: 1, radius: 1, nx: 1, ny: 0, speed: 600, hp: 2 };
   const kill = { ...at, type: 'kill', kind: 'seeker', combo: 3, mult: 1, score: 1, heavy: false };
   const E = (type: string, more: object = {}) => ({ events: [{ ...at, type, ...more }] });
+  const B = (kind: string, who: string) => E('block', { kind, who, speed: 420 });
   const list: Record<string, Omit<Cue, 'at'>> = {
     擊破: { events: [kill] }, 擊破大的: { events: [{ ...kill, kind: 'splitter', combo: 12 }] }, 打中: E('hit'), 受傷: E('hurt'), 撿碎片: E('shard'), 重擊: E('heavy'), 重擊好了: E('heavyReady'),
     爆炸: E('blast'), 敵人開槍: E('enemyShot'), 裂核衝刺: E('dash'), 撞牆: E('wall'), 轟炸預告: E('zone'), 死亡: E('death'),
     頭目登場: E('bossIntro'), 頭目吸氣: E('bossTell', { mode: 'inhale' }), 頭目彈幕: E('bossRing'), 頭目發怒: E('bossRage'), 擊破頭目: E('bossDown'),
     過一波: E('waveClear'), 按鈕: { call: 'ui' }, 新紀錄: { call: 'record' }, 升級: { call: 'levelUp' }, 結算星星: { call: 'star' }, 過關: { call: 'win' }, 沒過關: { call: 'lose' },
+    反彈牆: B('bumper', 'ship'), 尖刺: B('spikes', 'ship'), 撞地形: B('wall', 'ship'), 子彈打箱子: B('crate', 'shot'), 子彈打反彈牆: B('bumper', 'shot'), 箱子破: E('crateBreak'),
+    船過傳送門: E('portal', { who: 'ship' }), 子彈過傳送門: E('portal', { who: 'shot' }), 推貨艙: E('cargoPush'), 貨艙受傷: E('cargoHurt'),
+    子彈剩五發: E('ammoLow', { left: 5 }), 子彈剩一發: E('ammoLow', { left: 1 }), 子彈用完: E('ammoOut'), 出口打開: E('exitOpen'), 達成目標: E('goal'),
   };
   const table: Record<string, string[]> = {};
   const bad: string[] = [];
@@ -246,6 +253,47 @@ async function game(p: Page): Promise<void> {
   }));
 }
 
+/** 照操作紀錄打完一關，把發生的事配上戰鬥音樂錄下來 */
+async function levels(only: string[]): Promise<void> {
+  const queue = LEVELS.filter((l) => !only.length || only.includes(String(l.no)));
+  const rows: string[] = [];
+  const one = async () => {
+    const p = await browser.newPage();
+    await p.addInitScript(() => localStorage.setItem('recoil.plays', '9'));
+    await p.goto(`file://${resolve('dist/index.html')}#debug`);
+    for (let l = queue.shift(); l; l = queue.shift()) {
+      const log = (JSON.parse(readFileSync(`test/replays/${l.id}.json`, 'utf8')) as { comet: Log }).comet;
+      const w = createLevelWorld(l, 'comet');
+      const cues: Cue[] = [{ at: 0, song: l.goal.kind === 'boss' ? 'boss' : 'battle', tension: 0.3 }];
+      const count: Record<string, number> = {};
+      let batch: GameEvent[] = [];
+      let next = 0;
+      // 一次重播一步，才拿得到每一步的事件
+      for (const entry of log) for (let i = 0; i < Math.max(1, entry[0]); i++) {
+        replay(w, [entry[0] === -1 ? entry : [1, entry[1], entry[2]!]]);
+        if (entry[0] === -1) continue;
+        for (const e of w.events) count[e.type] = (count[e.type] ?? 0) + 1;
+        batch.push(...w.events.filter((e) => e.type !== 'levelEnd'));
+        if (w.t < next && !w.over) continue;
+        cues.push({ at: +next.toFixed(3), events: batch, tension: tensionOf(w) });
+        batch = [];
+        next += 1 / 60;
+      }
+      cues.push({ at: +(next + 0.02).toFixed(3), call: 'win' });
+      const ch = await render(p, next + 2, cues, { music: true, channels: 2 });
+      wav(`level-${l.no}`, ch);
+      const { 峰值, 平均響度, 刺耳頻段占比, 秒 } = report(`level-${l.no}`, ch);
+      const jump = ch[0]!.reduce((m, v, i) => Math.max(m, i ? Math.abs(v - ch[0]![i - 1]!) : 0), 0);
+      const show = ['block', 'crateBreak', 'portal', 'cargoPush', 'cargoHurt', 'ammoLow', 'ammoOut', 'exitOpen', 'goal'].filter((k) => count[k]).map((k) => `${k} ${count[k]}`).join('、');
+      rows[l.no] = `第 ${l.no} 關 ${秒} 秒　峰值 ${峰值}${Number(峰值) >= 0.985 ? '（破音）' : ''}　${平均響度}　刺耳 ${刺耳頻段占比}　最大取樣跳動 ${jump.toFixed(2)}　事件：${show}`;
+    }
+    await p.close();
+  };
+  await Promise.all([one(), one()]);
+  console.log(rows.filter(Boolean).join('\n'));
+}
+
 if (what === 'sfx') await sfx([...rest, 'dist/index.html']);
+else if (what === 'levels') await levels(rest);
 else await music(rest);
 await browser.close();

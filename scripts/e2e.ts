@@ -1,10 +1,11 @@
 // 用真的瀏覽器玩打包後的單一檔案（用真實滑鼠和觸控輸入，狀態從 #debug 讀）。
-// 用法：npm run e2e -- <desktop|mobile|boss|perf|daily|share|ships|full|hints|feel|first|levels|levels-look|settings|backup>，截圖存到 artifacts/。
+// 用法：npm run e2e -- <desktop|mobile|boss|perf|daily|share|ships|full|hints|feel|first|levels|levels-look|settings|backup|campaign|levels-fit|trial>，截圖存到 artifacts/。
 import { cardLayout, check, endWave, finish, open, phaseIs, saved, shot, shotLog, state, unwatchShots, watchShots } from './browser.ts';
 
 const part = process.argv[2] ?? 'desktop';
 if (['daily', 'share', 'ships', 'full', 'hints', 'feel'].includes(part)) await import('./e2e-v3.ts');
 else if (['first', 'levels', 'levels-look', 'settings', 'backup'].includes(part)) await import('./e2e-levels.ts');
+else if (['campaign', 'levels-fit', 'trial'].includes(part)) await import('./e2e-campaign.ts');
 else if (part === 'desktop') {
   const p = await open({ viewport: { width: 1440, height: 900 } });
   await p.waitForTimeout(1500);

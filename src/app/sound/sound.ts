@@ -261,6 +261,71 @@ export class Sound {
       case 'dash':
         if (this.ok('dash', 0.08)) this.noise({ from: 500, to: 2400, dur: 0.28, gain: 1.1, q: 1.3 });
         break;
+      case 'block':
+        this.block(e);
+        break;
+      case 'crateBreak':
+        // 木箱裂開：一聲脆響，後面跟著散落的木片
+        if (!this.ok('crate-break', 0.06)) return;
+        this.clear(0.25, 0.18);
+        this.noise({ from: 2200, to: 650, dur: 0.2, gain: 0.8, q: 0.7 });
+        this.tone({ type: 'square', from: 740, to: 185, dur: 0.12, gain: 0.2 });
+        for (const [i, f] of [1175, 880, 1047].entries()) this.tone({ type: 'triangle', from: f, to: f * 0.8, dur: 0.06, gain: 0.2, delay: 0.07 + i * 0.05 });
+        break;
+      case 'portal':
+        // 敵人穿門不出聲，只有自己的船和子彈會響
+        if (e.who === 'ship') {
+          if (!this.ok('portal', 0.15)) return;
+          this.clear(0.3, 0.22);
+          this.tone({ type: 'triangle', from: 392, to: 1568, dur: 0.2, gain: 0.36 });
+          this.tone({ type: 'triangle', from: 587, to: 2349, dur: 0.24, gain: 0.18, delay: 0.05 });
+          this.noise({ from: 700, to: 2600, dur: 0.24, gain: 0.5, q: 1.4 });
+        } else if (e.who === 'shot' && this.ok('portal-shot', 0.16)) this.tone({ type: 'triangle', from: 1175, to: 2093, dur: 0.08, gain: 0.17 });
+        break;
+      case 'cargoPush':
+        // 連射推貨艙時一秒十幾次，只留得出「有在推」的節奏
+        if (!this.ok('cargo-push', 0.15)) return;
+        this.tone({ type: 'triangle', from: 587, to: 988, dur: 0.1, gain: 0.26 });
+        this.noise({ from: 1500, to: 1000, dur: 0.05, gain: 0.3, q: 1.2 });
+        break;
+      case 'cargoHurt':
+        // 和自己受傷不同：兩聲短警報
+        if (!this.ok('cargo-hurt', 0.25)) return;
+        this.clear(0.12, 0.42);
+        this.music?.duck(0.45, 0.35);
+        this.noise({ from: 1900, to: 500, dur: 0.16, gain: 0.7, q: 0.6 });
+        for (const d of [0, 0.15]) this.tone({ type: 'square', from: 880, to: 740, dur: 0.13, gain: 0.24, delay: d });
+        break;
+      case 'ammoLow':
+        // 剩越少音越高，和射擊聲錯開一點點才聽得到
+        if (this.ok('ammo-low', 0.07)) {
+          this.clear(0.5, 0.08);
+          this.tone({ type: 'triangle', from: note(6 - Math.min(5, e.left), 988), dur: 0.1, gain: 0.3, delay: 0.03 });
+        }
+        break;
+      case 'ammoOut':
+        if (!this.ok('ammo-out', 0.4)) return;
+        this.clear(0.2, 0.4);
+        this.noise({ from: 2600, dur: 0.03, gain: 0.5 });
+        for (const [i, f] of [784, 587, 392].entries()) this.tone({ type: 'triangle', from: f, to: f * 0.94, dur: 0.16, gain: 0.32, delay: 0.04 + i * 0.12 });
+        break;
+      case 'exitOpen':
+        // 鎖打開，再往上兩個音
+        if (!this.ok('exit', 0.3)) return;
+        this.clear(0.2, 0.45);
+        this.music?.duck(0.6, 0.3);
+        this.noise({ from: 2400, dur: 0.03, gain: 0.5, q: 1.5 });
+        for (const [i, k] of [2, 5, 7].entries()) this.tone({ type: 'triangle', from: note(k, 523), dur: i === 2 ? 0.42 : 0.16, gain: 0.34, delay: 0.05 + i * 0.09 });
+        break;
+      case 'goal':
+        // 打倒頭目已經有自己的聲音；過關的旋律等結算畫面才放
+        if (this.ctx && this.ctx.currentTime - (this.last.get('down') ?? -9) < 1) return;
+        if (!this.ok('goal', 0.5)) return;
+        this.clear(0.1, 0.6);
+        this.music?.duck(0.45, 0.5);
+        for (const [i, k] of [3, 5].entries()) this.tone({ type: 'triangle', from: note(k, 523), dur: i ? 0.5 : 0.14, gain: 0.36, delay: i * 0.1 });
+        this.noise({ from: 1800, to: 3200, dur: 0.3, gain: 0.3, q: 1.4 });
+        break;
       case 'wall':
         if (e.speed > 100 && this.ice && this.ok('ice', 0.08)) this.tone({ type: 'triangle', from: 1240, to: 820, dur: 0.16, gain: 0.2 });
         if (e.speed > 150 && this.ok('wall', 0.08)) {
@@ -367,6 +432,33 @@ export class Sound {
         this.noise({ from: 1500, to: 500, dur: 0.35, gain: 0.7, q: 0.6 });
         break;
     }
+  }
+
+  /** 地形。敵人和敵彈碰到地形不出聲；自己的子彈打在普通的牆和尖刺上太頻繁，也不出聲 */
+  private block(e: Extract<GameEvent, { type: 'block' }>): void {
+    if (e.who === 'shot') {
+      if (e.kind === 'crate' && this.ok('crate', 0.1)) {
+        this.tone({ type: 'triangle', from: 830, to: 440, dur: 0.06, gain: 0.3 });
+        this.noise({ from: 1500, to: 900, dur: 0.04, gain: 0.3, q: 1.2 });
+      }
+      if (e.kind === 'bumper' && this.ok('bumper-shot', 0.12)) this.tone({ type: 'triangle', from: 660, to: 1320, dur: 0.09, gain: 0.22 });
+      return;
+    }
+    if (e.who !== 'ship') return;
+    if (e.kind === 'bumper') {
+      // 橡皮：音往上彈，再抖一下
+      if (!this.ok('bumper', 0.1)) return;
+      this.clear(0.4, 0.14);
+      this.tone({ type: 'triangle', from: 330, to: 1047, dur: 0.13, gain: 0.42 });
+      this.tone({ type: 'triangle', from: 1047, to: 698, dur: 0.12, gain: 0.24, delay: 0.1 });
+    } else if (e.kind === 'spikes') {
+      // 無敵時碰到也要知道那是尖刺；真的受傷會再加上受傷的聲音
+      if (!this.ok('spikes', 0.15)) return;
+      this.clear(0.35, 0.14);
+      this.tone({ type: 'square', from: 1480, to: 1109, dur: 0.07, gain: 0.16 });
+      this.tone({ type: 'triangle', from: 1865, to: 1397, dur: 0.12, gain: 0.26 });
+      this.noise({ from: 2400, to: 1200, dur: 0.07, gain: 0.5, q: 1 });
+    } else this.on({ type: 'wall', x: e.x, y: e.y, nx: e.nx, ny: e.ny, speed: e.speed });
   }
 
   private run(key: string, steps: readonly number[], base: number, gap: number, dur: number, gain: number): boolean {

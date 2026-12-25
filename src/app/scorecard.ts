@@ -5,6 +5,7 @@ import { COLOR, FOE, OUT, WHITE } from '../render/palette.ts';
 import { postcard, sceneFor } from '../render/scenery.ts';
 import type { ShipId } from '../sim/ships.ts';
 import { UPGRADE_IDS, type Upgrades } from '../sim/upgrades.ts';
+import { RULES } from './campaign-data.ts';
 import { CARDS } from './cards.ts';
 import { SHIP_TEXT } from './hangar.ts';
 
@@ -21,6 +22,8 @@ export interface RunSummary {
   device: string;
 }
 
+/** 不同版本的分數不能互相比，分享出去的都要寫 */
+export const RULES_TEXT = `第 ${RULES} 版規則`;
 export const SITE = 'https://byteflux718.github.io/recoil/';
 export const runLink = (r: RunSummary): string => (r.date ? `${SITE}#daily=${r.date}` : SITE);
 export const num = (n: number): string => new Intl.NumberFormat('zh-TW').format(n);
@@ -28,7 +31,7 @@ export const num = (n: number): string => new Intl.NumberFormat('zh-TW').format(
 export function shareText(r: RunSummary): string {
   const boss = r.bosses > 0 ? `，打倒頭目 ${r.bosses} 次` : '';
   return [
-    r.date ? `後座力｜每日挑戰 ${r.date}` : '後座力',
+    `${r.date ? `後座力｜每日挑戰 ${r.date}` : '後座力'}（${RULES_TEXT}）`,
     `${num(r.score)} 分，第 ${r.wave} 波，最高連擊 ${r.combo}${boss}`,
     `${r.date ? '同一天的挑戰，換你試試' : '換你試試'}：${runLink(r)}`,
   ].join('\n');
@@ -137,6 +140,6 @@ export function drawScoreCard(r: RunSummary): HTMLCanvasElement {
   if (have.length === 0) text('還沒拿到強化', SIZE / 2, 878, 42, WHITE, 'center');
 
   text(SITE.replace('https://', '').replace(/\/$/, ''), 62, 1006, 42, COLOR.ship, 'left', 6);
-  text(r.device, SIZE - 62, 1006, 42, WHITE, 'right', 6);
+  text(`${r.device}・${RULES_TEXT}`, SIZE - 62, 1006, 34, WHITE, 'right', 6, 420);
   return canvas;
 }

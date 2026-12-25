@@ -509,19 +509,22 @@ input[type='range'].off { opacity: 0.45; }
 #r-old:empty, #d-old:empty { display: none; }
 
 /* 寬螢幕的關卡：資訊排成一列，不壓到場地的框 */
-@media (min-width: 900px) and (min-height: 521px) {
-  body[data-run='level'] #hud { top: calc(var(--safe-t) + 16px); }
-  body[data-run='level'] .score-box { display: flex; align-items: center; gap: 22px; height: 30px; }
+@media (min-width: 1200px) and (min-height: 521px) {
+  body[data-run='level'] #hud { top: calc(var(--safe-t) + 14px); }
+  body[data-run='level'] .score-box { display: flex; align-items: center; gap: 18px; height: 30px; }
   body[data-run='level'] .score-box > * { margin-top: 0; }
-  body[data-run='level'] #wave:not(.boss) { top: calc(var(--safe-t) + 16px); }
-  body[data-run='level'] #build { position: absolute; top: 50px; left: 0; }
+  body[data-run='level'] #hull i { width: 21px; }
+  body[data-run='level'] #xp .bar { width: 90px; }
 }
 @media (max-width: 520px) {
-  #hud { gap: 18px; left: calc(var(--safe-l) + 20px); }
-  #score, #mult { font-size: 30px; }
+  #hud { gap: 14px; left: calc(var(--safe-l) + 18px); }
+  #score, #mult { font-size: 28px; }
   #hull i { width: 19px; }
-  #combo { min-width: 84px; }
-  #combo-n { font-size: 13px; }
+  /* 倍率和連擊數分兩行，分數到百萬也不會伸到靜音鈕下面 */
+  #combo { min-width: 66px; }
+  .combo-line { flex-direction: column; gap: 1px; }
+  #combo-n { font-size: 14px; line-height: 1; }
+  #combo .bar { margin-top: 4px; }
   .stats { display: grid; grid-template-columns: repeat(3, auto); gap: 12px 22px; padding: 12px 18px 18px; }
   #build { max-width: 200px; margin-top: 9px; }
   /* 上排放不下，波次移到第二排右側 */
@@ -551,12 +554,16 @@ input[type='range'].off { opacity: 0.45; }
   .map-name { justify-self: start; padding-left: 12px; }
   #map h2 { font-size: 24px; }
   #map-stars { margin-right: -54px; }
-  #brief-body { grid-template: 'head head' auto 'map goal' auto 'map stars' auto 'ships ships' auto / 122px minmax(0, 1fr); gap: 10px 16px; }
+  #brief-body { grid-template: 'head head' auto 'goal goal' auto 'map hint' auto 'map notes' auto 'map stars' auto 'ships ships' auto / 122px minmax(0, 1fr); gap: 10px 16px; }
+  .brief-goal { display: contents; }
+  .goal { grid-area: goal; }
+  .hint { grid-area: hint; align-self: end; font-size: min(17px, 4.2vw); }
+  .notes { grid-area: notes; }
   #brief h2 { font-size: 38px; }
   #brief .kicker { padding-right: 60px; }
   .preview { max-height: 236px; }
-  .goal { font-size: 19px; }
-  .goal span { display: inline-block; margin: 0 8px 3px 0; }
+  .goal { font-size: min(19px, 4.9vw); white-space: nowrap; }
+  .goal span { margin-right: 8px; }
   .brief-stars { padding: 9px 11px 13px; font-size: 16px; }
   .ship-picks { gap: 8px; width: 100%; }
   .ship-pick { flex: 1; width: auto; min-width: 0; }
@@ -568,13 +575,42 @@ input[type='range'].off { opacity: 0.45; }
   .set-cols { grid-template-columns: minmax(0, 1fr); gap: 12px; }
   #set-list, #set-backup { padding: 12px 16px 19px; gap: 9px; }
   #settings { justify-content: safe center; }
-  /* 關卡的資訊在場地外面：左邊血量和星星，右邊目標 */
-  body[data-run='level'] #hud { inset: calc(var(--safe-t) + 14px) auto auto calc(var(--safe-l) + 18px); }
-  body[data-run='level'] :is(#lv-stars, #ammo, #xp) { width: fit-content; margin-top: 6px; }
-  body[data-run='level'] #xp .bar { width: 82px; }
-  body[data-run='level'] #build { position: absolute; left: 160px; top: 62px; width: 170px; margin: 0; }
-  body[data-run='level'] #wave:not(.boss) { top: calc(var(--safe-t) + 22px); right: calc(var(--safe-r) + 122px); width: 122px; }
 }
+/* 關卡：資訊、提示、重擊鈕都在場地外面。留多少位置由 main.ts 的 layout() 決定，兩邊要一起改 */
+body.roomy #coach, body.roomy #coach.low { inset: auto 12px calc(var(--safe-b) + 7px); display: grid; place-items: center; font-size: 17px; line-height: 1.25; text-wrap: balance; }
+body.roomy #tools { top: calc(var(--safe-t) + 7px); }
+body.tall-level #hud { inset: calc(var(--safe-t) + 10px) auto auto calc(var(--safe-l) + 16px); }
+body.tall-level :is(#lv-stars, #ammo, #xp) { width: fit-content; margin-top: 4px; }
+body.tall-level #hull { gap: 4px; }
+body.tall-level #hull i { width: 16px; }
+body.tall-level #lv-stars .star { width: 23px; height: 23px; }
+body.tall-level #xp { margin-top: 7px; }
+body.tall-level #xp .bar { width: 74px; }
+body.tall-level #ammo b { font-size: 27px; }
+/* 強化排在第三排，經驗條的右邊 */
+body.tall-level #build { position: fixed; left: calc(var(--safe-l) + 148px); right: calc(var(--safe-r) + 12px); top: calc(var(--safe-t) + 58px); max-width: none; margin: 0; flex-wrap: nowrap; }
+body.tall-level #build svg { width: 26px; height: 26px; }
+body.tall-level #wave, body.tall-level #wave.boss { left: calc(var(--safe-l) + 150px); right: calc(var(--safe-r) + 120px); top: calc(var(--safe-t) + 8px); width: auto; margin: 0; font-size: 16px; line-height: 1.2; }
+/* 護送關多了耐久，要兩行 */
+body.tall-level #wave.two { font-size: 14px; line-height: 1.1; }
+body.tall-level #wave.two .bar { margin-top: 2px; }
+body.roomy.touch #coach.low { height: 21px; }
+body.roomy.touch:not(.no-heavy) #coach.low { left: 12px; right: calc(var(--safe-r) + 82px); height: 56px; }
+body.roomy.touch[data-phase='playing'] #heavy { right: calc(var(--safe-r) + 12px); bottom: calc(var(--safe-b) + 5px); width: 60px; height: 60px; font-size: 15px; box-shadow: 0 0 0 3px var(--out); }
+body.roomy #heavy span { width: 50px; height: 50px; border-width: 3px; }
+@media (max-width: 350px) {
+  body.tall-level #xp .bar { width: 54px; }
+  body.tall-level #hull i { width: 13px; }
+  body.tall-level #tools { right: 6px; gap: 4px; }
+  body.tall-level #tools button { width: 44px; height: 44px; }
+  body.tall-level #wave, body.tall-level #wave.boss { left: 136px; right: 104px; }
+  body.tall-level #build { left: calc(var(--safe-l) + 126px); right: 6px; gap: 3px; }
+  body.tall-level #build svg { width: 21px; height: 21px; padding: 1px; }
+}
+/* 橫的大螢幕：強化放在目標和按鈕中間 */
+body.roomy:not(.tall-level) #build { position: fixed; right: calc(var(--safe-r) + 126px); top: calc(var(--safe-t) + 16px); margin: 0; justify-content: flex-end; max-width: calc(50vw - 270px); }
+body.roomy:not(.tall-level) #wave { top: calc(var(--safe-t) + 8px); }
+body.roomy:not(.tall-level) #wave.boss { width: 280px; margin-left: -140px; }
 /* 手機橫向：標題在左、示範在右 */
 @media (max-height: 520px) and (orientation: landscape) {
   #title {
@@ -689,6 +725,8 @@ body.side #ammo b { font-size: 23px; }
 body.side #ammo span { display: none; }
 body.side #xp .bar { width: 60px; }
 body.side #build { width: 64px; gap: 4px; }
+/* 最窄的手機：一句提示放不下一行，允許在字中間換行 */
+@media (max-width: 350px) { #brief .hint { word-break: normal; } }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }

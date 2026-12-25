@@ -16,7 +16,7 @@ export const check = (name: string, ok: boolean, info: unknown = '') => {
 const browser = await chromium.launch();
 const problems: string[] = [];
 /** isNew：從來沒玩過。不給就當成玩過的人，會停在開始畫面 */
-export async function open({ isNew = false, ...opts }: BrowserContextOptions & { isNew?: boolean }, hash = 'debug&seed=7', init?: () => void, now?: string): Promise<Page> {
+export async function open({ isNew = false, ...opts }: BrowserContextOptions & { isNew?: boolean }, hash = 'debug&seed=7', init?: () => void, now?: string, url = `${FILE}#${hash}`): Promise<Page> {
   const ctx = await browser.newContext({ locale: 'zh-TW', ...opts });
   if (!isNew) await ctx.addInitScript(() => localStorage.getItem('recoil.plays') ?? localStorage.setItem('recoil.plays', '0'));
   if (init) await ctx.addInitScript(init);
@@ -24,10 +24,11 @@ export async function open({ isNew = false, ...opts }: BrowserContextOptions & {
   page.on('pageerror', (e) => problems.push(`pageerror ${e.message}`));
   page.on('console', (m) => ['error', 'warning'].includes(m.type()) && problems.push(`${m.type()} ${m.text()}`));
   page.on('request', (r) => {
-    if (!r.url().startsWith('file://') && !r.url().startsWith('data:') && !r.url().startsWith('blob:')) problems.push(`request ${r.url()}`);
+    // 同網域的檢查會用本機伺服器
+    if (!r.url().startsWith('file://') && !(url.startsWith('http') && new URL(r.url()).origin === new URL(url).origin) && !r.url().startsWith('data:') && !r.url().startsWith('blob:')) problems.push(`request ${r.url()}`);
   });
   if (now) await page.clock.setFixedTime(new Date(now));
-  await page.goto(`${FILE}#${hash}`);
+  await page.goto(url);
   return page;
 }
 

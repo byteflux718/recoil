@@ -117,6 +117,7 @@ it('分享文字含分數和連結，每日挑戰的連結打得開同一天', (
   const base = { score: 45730, wave: 5, combo: 38, bosses: 1, upgrades: noUpgrades(), ship: 'comet' as const, device: '電腦' };
   expect(shareText({ ...base, date: null })).toContain('https://byteflux718.github.io/recoil/');
   expect(shareText({ ...base, date: null })).not.toContain('daily');
+  expect(shareText({ ...base, date: null })).toContain('第 3 版規則');
   const text = shareText({ ...base, date: '2027-01-02' });
   expect(text).toContain('45,730');
   const link = new URL(runLink({ ...base, date: '2027-01-02' }));

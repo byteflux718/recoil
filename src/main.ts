@@ -57,7 +57,11 @@ const fx = new Effects();
 const settings = loadSettings();
 const sound = new Sound(settings);
 const haptics = new Haptics(settings.haptics);
-const controls = new Controls(el.canvas, el.heavy, () => document.body.classList.toggle('touch', controls.touch));
+const controls = new Controls(el.canvas, el.heavy, () => {
+  document.body.classList.toggle('touch', controls.touch);
+  // 關卡替重擊鈕留的位置只有觸控才需要
+  if (run.kind === 'level') resize();
+});
 const motion = matchMedia('(prefers-reduced-motion: reduce)');
 const fmt = new Intl.NumberFormat('zh-TW');
 
@@ -558,13 +562,16 @@ function layout(): void {
     top: parseFloat(c.paddingTop) || 0, right: parseFloat(c.paddingRight) || 0,
     bottom: parseFloat(c.paddingBottom) || 0, left: parseFloat(c.paddingLeft) || 0,
   };
-  // 直向的關卡上下有空位：場地往下移，資訊放在場地外面。沒有空位就照常置中，不會因此縮小
-  if (run.kind === 'level' && upright()) {
-    const { w, h } = run.level;
-    const spare = innerHeight - inset.top - inset.bottom - 16 - ((innerWidth - inset.left - inset.right - 16) * w) / h;
-    inset.top += clamp(spare, 0, 116);
+  // 關卡的資訊、提示和重擊鈕都放在場地外面：上下固定留空，空間不夠就把場地縮小一點，不蓋住場地
+  const tall = run.kind === 'level' && upright();
+  const roomy = tall || (run.kind === 'level' && innerHeight > 520);
+  if (roomy && run.kind === 'level') {
+    inset.top += tall ? 80 : innerWidth >= 1200 ? 48 : 90;
+    inset.bottom += controls.touch && run.level.heavy ? 62 : 28;
   }
-  // 手機橫向同理：左邊湊得出 SIDE 寬就把資訊放在場地旁邊，不夠就蓋在場地上
+  document.body.classList.toggle('tall-level', tall);
+  document.body.classList.toggle('roomy', roomy);
+  // 手機橫向：左邊湊得出 SIDE 寬就把資訊放在場地旁邊，不夠就蓋在場地上
   let side = false;
   if (run.kind === 'level' && !upright() && innerHeight <= 520) {
     const { w, h } = run.level;
@@ -612,6 +619,7 @@ function updateLevel(s: LevelStatus): void {
   el.waveBar.parentElement!.hidden = goal.kind === 'exit' && goal.total <= 1;
   el.waveBar.style.transform = `scaleX(${clamp(boss ? 1 - goal.done / goal.total : goal.done / goal.total, 0, 1).toFixed(3)})`;
   if (shown.wave !== Number(boss)) el.wave.classList.toggle('boss', Boolean((shown.wave = Number(boss))));
+  el.wave.classList.toggle('two', cargo !== null);
   const stars = s.stars.join();
   if (shown.stars !== stars) {
     shown.stars = stars;
@@ -662,7 +670,7 @@ function updateHud(): void {
   else updateWave();
   // 船飛到資訊下面時讓開；場地外面的資訊不用讓
   const at = renderer.toScreen(p.x, p.y);
-  const outside = document.body.classList.contains('side') || (run.kind === 'level' && upright() && renderer.toScreen(0, 0).y > 116);
+  const outside = document.body.classList.contains('side') || document.body.classList.contains('roomy');
   el.hud.classList.toggle('faded', !outside && at.y < 143 && at.x < 388);
 
   const heavyK = 1 - p.heavyCd / world.gun.heavyCd;
@@ -686,6 +694,7 @@ function updateWave(): void {
     shown.wave = wave;
     el.waveName.textContent = boss ? '奇點' : `第 ${world.wave} 波`;
     el.wave.classList.toggle('boss', boss !== null);
+    el.wave.classList.remove('two');
   }
   let left = world.phase === 'fight' ? world.waveT / waveLength(world.wave) : 0;
   // 登場時血條從零充滿
@@ -725,7 +734,7 @@ function covers(r: DOMRect): boolean {
   if (at(p, 46) || at({ x: p.x + p.vx * 0.3, y: p.y + p.vy * 0.3 }, 30)) return true;
   if (world.enemies.some((e) => at(e, e.r + 10)) || world.warnings.some((m) => at(m, 34)) || world.enemyShots.some((b) => at(b, 12))) return true;
   const s = controls.stick;
-  return s !== null && near(s.ox, s.oy, 70);
+  return s !== null && near(s.ox, s.oy, document.body.classList.contains('roomy') ? 30 : 70);
 }
 
 let coachText = '';
@@ -735,10 +744,10 @@ function updateCoach(dt: number): void {
   let show = false;
   if (tip && phase === 'playing' && world.t >= tip.from && world.t < 28) {
     if (coachText !== tip.text) el.coach.textContent = coachText = tip.text;
-    // 場地下方有空位（直向的每日挑戰）就放那裡，不然先放上面；都會擋到就先不顯示
+    // 關卡在場地下方留了位置，只放那裡。其他模式：場地下方有空位（直向的每日挑戰）就放那裡，不然先放上面；都會擋到就先不顯示
     const spare = innerHeight - renderer.toScreen(renderer.worldW, renderer.worldH).y;
     const stay = el.coach.classList.contains('low');
-    const order = spare > 56 ? [true, false] : el.coach.classList.contains('show') ? [stay, !stay] : [false, true];
+    const order = document.body.classList.contains('roomy') ? [true] : spare > 56 ? [true, false] : el.coach.classList.contains('show') ? [stay, !stay] : [false, true];
     for (const low of order) {
       el.coach.classList.toggle('low', low);
       if (!low && bannerT > 0) continue;

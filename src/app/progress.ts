@@ -39,6 +39,8 @@ export interface Progress {
   /** 之後的金幣和圖鑑。現在還沒有地方會用，先保留位置，換版本時才不會掉 */
   coins: number;
   codex: string[];
+  /** 上次存檔時第一版存檔的樣子（storage.ts 算的）；不一樣就是有人又玩了舊版 */
+  legacy: string;
 }
 
 export const UNLOCK: Record<ShipId, { text: string; need: number; have: (p: Progress) => number }> = {
@@ -52,7 +54,7 @@ export const unlockedShips = (p: Progress): ShipId[] => SHIP_IDS.filter((id) => 
 
 export const newProgress = (): Progress => ({
   version: SAVE_VERSION, ship: 'comet', plays: { comet: 0, puck: 0, flare: 0, hammer: 0 }, games: 0, best: {},
-  wave: 0, bosses: 0, dailies: 0, days: {}, lastDay: null, streak: 0, levels: {}, coins: 0, codex: [],
+  wave: 0, bosses: 0, dailies: 0, days: {}, lastDay: null, streak: 0, levels: {}, coins: 0, codex: [], legacy: '',
 });
 
 type Raw = Record<string, unknown>;
@@ -112,6 +114,7 @@ function cleanProgress(raw: Raw): Progress {
       bestTime: typeof time === 'number' && time > 0 && time < 1e6 ? time : null,
     };
   }
+  if (typeof raw.legacy === 'string') p.legacy = raw.legacy.slice(0, 40);
   if (Array.isArray(raw.codex)) p.codex = [...new Set(raw.codex.filter(isId))];
   if (typeof raw.lastDay === 'number' && Number.isInteger(raw.lastDay) && raw.lastDay > 0 && raw.lastDay < 1e6) {
     p.lastDay = raw.lastDay;
@@ -142,6 +145,27 @@ export function fromLegacy(save: string | null, best: string | null, plays: stri
   // 那時的最高分是飛船調整前後混在一起的，都算成經驗值規則之前的那一版
   if (score) p.best = { ...p.best, 2: Math.max(score, p.best[2] ?? 0) };
   p.games = Math.max(p.games, count(Number(plays)));
+  return p;
+}
+
+const maxBest = (a: BestByRules, b: BestByRules): BestByRules => {
+  const out = { ...a };
+  for (const [k, n] of Object.entries(b)) out[Number(k)] = Math.max(n, out[Number(k)] ?? 0);
+  return out;
+};
+/** 換成新格式之後又玩了舊版：把舊版那邊比較好的紀錄併進來，不會讓任何一項變少 */
+export function absorb(p: Progress, old: Progress): Progress {
+  p.best = maxBest(p.best, old.best);
+  for (const k of ['games', 'wave', 'bosses', 'dailies'] as const) p[k] = Math.max(p[k], old[k]);
+  for (const id of SHIP_IDS) p.plays[id] = Math.max(p.plays[id], old.plays[id]);
+  for (const [day, r] of Object.entries(old.days)) {
+    const mine = p.days[day];
+    p.days[day] = mine ? { best: maxBest(mine.best, r.best), tries: Math.max(mine.tries, r.tries) } : r;
+  }
+  if (old.lastDay !== null && old.lastDay >= (p.lastDay ?? 0)) {
+    p.streak = old.lastDay === p.lastDay ? Math.max(p.streak, old.streak) : old.streak;
+    p.lastDay = old.lastDay;
+  }
   return p;
 }
 
