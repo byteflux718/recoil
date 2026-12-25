@@ -1,0 +1,107 @@
+import { GUN } from './config.ts';
+import { Rng } from './rng.ts';
+import type { Input, World } from './world.ts';
+
+/** 自動玩家：只用來量難度，遊戲本身不會用到。 */
+export type Bot = (world: World) => Input;
+
+/** 完全不動 */
+export const idleBot = (): Bot => () => ({ aim: 0, fire: false, heavy: false });
+
+/** 亂打：一直開火，隨機換方向，偶爾亂放重擊 */
+export function randomBot(seed: number): Bot {
+  const rng = new Rng(seed);
+  let aim = 0;
+  let next = 0;
+  let heavy = false;
+  return (w) => {
+    if (w.t >= next) {
+      next = w.t + rng.range(0.2, 0.9);
+      aim = rng.angle();
+      heavy = rng.next() < 0.12;
+    }
+    return { aim, fire: true, heavy };
+  };
+}
+
+/** 只會瞄準最近的敵人，不管自己飛去哪 */
+export function aimBot(seed: number): Bot {
+  const rng = new Rng(seed);
+  let aim = 0;
+  let next = 0;
+  return (w) => {
+    if (w.t >= next) {
+      next = w.t + 0.16;
+      const p = w.player;
+      const e = nearest(w);
+      if (e) aim = Math.atan2(e.y - p.y, e.x - p.x) + rng.range(-0.12, 0.12);
+    }
+    return { aim, fire: w.enemies.length > 0, heavy: false };
+  };
+}
+
+function nearest(w: World) {
+  const p = w.player;
+  let best = null;
+  let bd = Infinity;
+  for (const e of w.enemies) {
+    const d = Math.hypot(e.x - p.x, e.y - p.y);
+    if (d < bd) {
+      bd = d;
+      best = e;
+    }
+  }
+  return best;
+}
+
+/** 會同時考慮攻擊和閃躲的玩家；每 react 秒才重新決定一次，瞄準有誤差 */
+export function skilledBot(seed: number, react = 0.18, wobble = 0.08): Bot {
+  const rng = new Rng(seed);
+  let out: Input = { aim: 0, fire: false, heavy: false };
+  let next = 0;
+  return (w) => {
+    if (out.heavy) out = { ...out, heavy: false };
+    if (w.t < next) return out;
+    next = w.t + react;
+    const p = w.player;
+    const look = 0.42;
+    const accel = GUN.recoil / GUN.interval;
+    const dangerAt = (x: number, y: number) => {
+      let s = 0;
+      for (const e of w.enemies) {
+        const lead = e.state === 'dash' ? look : look * 0.8;
+        s += (e.kind === 'splitter' ? 1.5 : 1) * Math.exp(-Math.hypot(e.x + e.vx * lead - x, e.y + e.vy * lead - y) / 75);
+      }
+      for (const b of w.enemyShots) s += Math.exp(-Math.hypot(b.x + b.vx * look - x, b.y + b.vy * look - y) / 45);
+      for (const m of w.warnings) s += 0.5 * Math.exp(-Math.hypot(m.x - x, m.y - y) / 80);
+      const edge = Math.min(x, y, w.w - x, w.h - y);
+      return s + 0.35 * Math.exp(-Math.max(0, edge) / 60);
+    };
+    let best = -Infinity;
+    for (let i = -1; i < 24; i++) {
+      const a = (i / 24) * Math.PI * 2;
+      const push = i < 0 ? 0 : accel;
+      const x = p.x + p.vx * look - 0.5 * Math.cos(a) * push * look * look;
+      const y = p.y + p.vy * look - 0.5 * Math.sin(a) * push * look * look;
+      let score = -3 * dangerAt(x, y) - dangerAt(p.x + (x - p.x) / 2, p.y + (y - p.y) / 2);
+      let aim = a;
+      if (i >= 0) {
+        for (const e of w.enemies) {
+          const d = Math.hypot(e.x - p.x, e.y - p.y);
+          const ea = Math.atan2(e.y + e.vy * (d / GUN.speed) - p.y, e.x + e.vx * (d / GUN.speed) - p.x);
+          const off = Math.abs(Math.atan2(Math.sin(ea - a), Math.cos(ea - a)));
+          if (off < 0.14) {
+            score += 0.45 + 60 / (d + 100);
+            aim = ea;
+          }
+        }
+      }
+      if (score > best) {
+        best = score;
+        out = { aim: aim + rng.range(-wobble, wobble), fire: i >= 0, heavy: false };
+      }
+    }
+    if (p.heavyCd === 0 && dangerAt(p.x + p.vx * 0.2, p.y + p.vy * 0.2) > 0.95) out.heavy = true;
+    return out;
+  };
+}

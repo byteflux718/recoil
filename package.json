@@ -1,0 +1,23 @@
+{
+  "name": "recoil",
+  "private": true,
+  "version": "1.0.0",
+  "description": "後座力：開槍就是移動的網頁射擊小遊戲",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "vite build",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "balance": "node scripts/balance.ts",
+    "e2e": "node scripts/e2e.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "playwright": "1.66.1",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vite-plugin-singlefile": "^2.3.4",
+    "vitest": "^5.1.2"
+  }
+}

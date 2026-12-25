@@ -1,0 +1,609 @@
+import { HEAVY, SHIP, SPAWN, SPLITTER, GUNNER } from '../sim/config.ts';
+import { clamp, lerp } from '../sim/rules.ts';
+import type { Enemy, World } from '../sim/world.ts';
+import type { Effects } from './effects.ts';
+import { COLOR, ENEMY_COLOR } from './palette.ts';
+
+const TAU = Math.PI * 2;
+const MARGIN = 8;
+
+export interface Insets {
+  top: number; right: number; bottom: number; left: number;
+}
+export interface FrameOptions {
+  /** 兩個模擬步之間的內插比例 */
+  alpha: number;
+  crosshair: { x: number; y: number } | null;
+  /** 開始畫面的方向說明 */
+  demo: boolean;
+  time: number;
+}
+
+/** 把世界畫到畫布上。只讀狀態，不修改遊戲。 */
+export class Renderer {
+  private ctx: CanvasRenderingContext2D;
+  private glows = new Map<string, HTMLCanvasElement>();
+  private cssW = 1;
+  private cssH = 1;
+  private dpr = 1;
+  /** 掉幀時會調低，最低到 1 倍解析度 */
+  maxDpr = 2;
+  scale = 1;
+  offX = 0;
+  offY = 0;
+  worldW = 1;
+  worldH = 1;
+
+  private canvas: HTMLCanvasElement;
+
+  constructor(canvas: HTMLCanvasElement) {
+    this.canvas = canvas;
+    this.ctx = canvas.getContext('2d', { alpha: false })!;
+  }
+
+  /** 依視窗大小決定場地。小螢幕看到的場地較小，物件才不會縮到看不清楚。 */
+  resize(cssW: number, cssH: number, deviceRatio: number, inset: Insets): void {
+    this.cssW = cssW;
+    this.cssH = cssH;
+    this.dpr = Math.max(1, Math.min(deviceRatio, this.maxDpr));
+    this.canvas.width = Math.round(cssW * this.dpr);
+    this.canvas.height = Math.round(cssH * this.dpr);
+    const w = Math.max(80, cssW - inset.left - inset.right - MARGIN * 2);
+    const h = Math.max(80, cssH - inset.top - inset.bottom - MARGIN * 2);
+    this.scale = Math.max(0.72, Math.sqrt((w * h) / 920000));
+    // 極小的視窗仍保留最低限度的場地
+    this.scale = Math.min(this.scale, Math.min(w, h) / 380);
+    this.offX = inset.left + MARGIN;
+    this.offY = inset.top + MARGIN;
+    this.worldW = w / this.scale;
+    this.worldH = h / this.scale;
+  }
+
+  toWorld(x: number, y: number): { x: number; y: number } {
+    return { x: (x - this.offX) / this.scale, y: (y - this.offY) / this.scale };
+  }
+
+  toScreen(x: number, y: number): { x: number; y: number } {
+    return { x: x * this.scale + this.offX, y: y * this.scale + this.offY };
+  }
+
+  private glow(color: string, x: number, y: number, r: number, alpha: number): void {
+    let g = this.glows.get(color);
+    if (!g) {
+      g = document.createElement('canvas');
+      g.width = g.height = 96;
+      const c = g.getContext('2d')!;
+      const grad = c.createRadialGradient(48, 48, 0, 48, 48, 48);
+      grad.addColorStop(0, `${color}cc`);
+      grad.addColorStop(0.35, `${color}44`);
+      grad.addColorStop(1, `${color}00`);
+      c.fillStyle = grad;
+      c.fillRect(0, 0, 96, 96);
+      this.glows.set(color, g);
+    }
+    this.ctx.globalAlpha = alpha;
+    this.ctx.drawImage(g, x - r, y - r, r * 2, r * 2);
+    this.ctx.globalAlpha = 1;
+  }
+
+  draw(world: World, fx: Effects, o: FrameOptions): void {
+    const { ctx } = this;
+    const k = this.dpr * this.scale;
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.fillStyle = COLOR.bg;
+    ctx.fillRect(0, 0, this.cssW, this.cssH);
+
+    const s = fx.shake * fx.shake * 20;
+    const sx = Math.sin(o.time * 71) * s + fx.kickX;
+    const sy = Math.cos(o.time * 83) * s + fx.kickY;
+    ctx.setTransform(k, 0, 0, k, this.offX * this.dpr + sx * k, this.offY * this.dpr + sy * k);
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+
+    fx.grid.draw(ctx);
+    this.drawDanger(world, fx, o);
+    this.drawWalls(world, fx);
+    this.drawTrail(fx);
+    this.drawShards(world, o);
+    this.drawWarnings(world, o);
+    this.drawTelegraphs(world, o);
+    this.drawParticles(fx);
+    this.drawShots(world, o);
+    for (const e of world.enemies) this.drawEnemy(e, o);
+    this.drawEnemyShots(world, o);
+    if (fx.shipVisible) this.drawShip(world, fx, o);
+    this.drawRings(fx);
+    this.drawPopups(fx);
+    if (o.demo) this.drawDemoArrows(world);
+    if (o.crosshair) this.drawCrosshair(o.crosshair.x, o.crosshair.y, world);
+
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    const white = fx.reduced ? 0 : fx.heavyFlash * 0.12 + Math.max(0, fx.hurtFlash - 0.8) * 1.2;
+    if (white > 0) {
+      ctx.globalAlpha = white;
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, this.cssW, this.cssH);
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  private drawWalls(world: World, fx: Effects): void {
+    const { ctx } = this;
+    const danger = world.player.hp === 1 && !world.demo;
+    ctx.strokeStyle = danger ? COLOR.threat : '#3d6bff';
+    ctx.globalAlpha = 0.16 + fx.hurtFlash * 0.3;
+    ctx.lineWidth = 9;
+    ctx.strokeRect(0, 0, world.w, world.h);
+    ctx.globalAlpha = 0.85;
+    ctx.lineWidth = 2;
+    ctx.strokeRect(0, 0, world.w, world.h);
+    ctx.globalAlpha = 1;
+  }
+
+  private drawTrail(fx: Effects): void {
+    const { ctx } = this;
+    const t = fx.trail;
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.strokeStyle = COLOR.ship;
+    // 半透明線段的圓頭會疊出一顆顆亮點，所以這裡用平頭
+    ctx.lineCap = 'butt';
+    for (let i = 1; i < t.length; i++) {
+      const a = t[i - 1]!;
+      const b = t[i]!;
+      ctx.globalAlpha = b.life * b.life * 0.42;
+      ctx.lineWidth = 1 + b.life * 11;
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+      ctx.stroke();
+    }
+    ctx.lineCap = 'round';
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
+  }
+
+  private drawShards(world: World, o: FrameOptions): void {
+    const { ctx } = this;
+    for (const s of world.shards) {
+      // 快消失時閃爍
+      if (s.life < 1.5 && Math.floor(s.life * 8) % 2 === 0) continue;
+      const x = lerp(s.px, s.x, o.alpha);
+      const y = lerp(s.py, s.y, o.alpha);
+      this.glow(COLOR.shard, x, y, 15, 0.7);
+      const w = 4.5 * Math.abs(Math.cos(o.time * 3 + s.r + x * 0.01)) + 1;
+      ctx.fillStyle = COLOR.shard;
+      ctx.beginPath();
+      ctx.moveTo(x, y - 7);
+      ctx.lineTo(x + w, y);
+      ctx.lineTo(x, y + 7);
+      ctx.lineTo(x - w, y);
+      ctx.fill();
+    }
+  }
+
+  private drawWarnings(world: World, o: FrameOptions): void {
+    const { ctx } = this;
+    for (const m of world.warnings) {
+      const k = clamp(1 - m.t / SPAWN.warn, 0, 1);
+      const color = ENEMY_COLOR[m.kind];
+      ctx.save();
+      ctx.translate(m.x, m.y);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2;
+      ctx.globalAlpha = 0.25 + 0.55 * k;
+      ctx.beginPath();
+      ctx.arc(0, 0, lerp(62, 26, k), 0, TAU);
+      ctx.stroke();
+      ctx.rotate(o.time * 2.4);
+      const r = lerp(46, 20, k);
+      ctx.lineWidth = 3;
+      for (let i = 0; i < 4; i++) {
+        ctx.beginPath();
+        ctx.arc(0, 0, r, (i * TAU) / 4, (i * TAU) / 4 + 0.7);
+        ctx.stroke();
+      }
+      ctx.restore();
+      // 中間先露出敵人的輪廓，看得出會冒出哪一種
+      ctx.globalAlpha = 0.2 + 0.6 * k;
+      this.enemyShape(m.kind, m.x, m.y, m.kind === 'gunner' ? Math.PI / 4 : -Math.PI / 2, lerp(0.4, 0.8, k));
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  /** 敵人的攻擊預告：砲手的瞄準線、裂核的衝刺路線 */
+  private drawTelegraphs(world: World, o: FrameOptions): void {
+    const { ctx } = this;
+    for (const e of world.enemies) {
+      if (e.state !== 'aim') continue;
+      const x = lerp(e.px, e.x, o.alpha);
+      const y = lerp(e.py, e.y, o.alpha);
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(e.angle);
+      if (e.kind === 'gunner') {
+        const k = 1 - e.timer / GUNNER.windup;
+        ctx.strokeStyle = COLOR.threat;
+        ctx.globalAlpha = 0.2 + 0.5 * k;
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([10, 9]);
+        ctx.beginPath();
+        ctx.moveTo(e.r, 0);
+        ctx.lineTo(e.r + 330, 0);
+        ctx.stroke();
+      } else {
+        const k = clamp(1 - e.timer / SPLITTER.aim, 0, 1);
+        const len = SPLITTER.dashSpeed * SPLITTER.dash;
+        ctx.fillStyle = ENEMY_COLOR.splitter;
+        ctx.globalAlpha = 0.1;
+        ctx.fillRect(0, -e.r, len, e.r * 2);
+        ctx.globalAlpha = 0.2;
+        ctx.fillRect(0, -e.r, len * k, e.r * 2);
+        ctx.strokeStyle = ENEMY_COLOR.splitter;
+        ctx.globalAlpha = 0.75;
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        for (let i = 1; i <= 3; i++) {
+          const cx = (len * i) / 3.4;
+          ctx.moveTo(cx - 9, -11);
+          ctx.lineTo(cx + 3, 0);
+          ctx.lineTo(cx - 9, 11);
+        }
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }
+
+  private drawParticles(fx: Effects): void {
+    const { ctx } = this;
+    ctx.globalCompositeOperation = 'lighter';
+    for (const [color, list] of fx.particles) {
+      if (list.length === 0) continue;
+      ctx.strokeStyle = color;
+      ctx.fillStyle = color;
+      // 依剩餘壽命分三段透明度，每段一次畫完，比逐顆設定快很多
+      for (let band = 0; band < 3; band++) {
+        ctx.globalAlpha = 0.25 + band * 0.32;
+        ctx.lineWidth = 1.3 + band * 0.7;
+        ctx.beginPath();
+        for (const p of list) {
+          const f = p.life / p.max;
+          if (p.chunk || Math.min(2, Math.floor(f * 3)) !== band) continue;
+          ctx.moveTo(p.x, p.y);
+          ctx.lineTo(p.x - p.vx * 0.028 - 0.5, p.y - p.vy * 0.028);
+        }
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 0.6;
+      ctx.beginPath();
+      for (const p of list) {
+        if (!p.chunk) continue;
+        const r = p.size * (p.life / p.max);
+        for (let i = 0; i < 3; i++) {
+          const a = p.rot + (i * TAU) / 3;
+          if (i === 0) ctx.moveTo(p.x + Math.cos(a) * r, p.y + Math.sin(a) * r);
+          else ctx.lineTo(p.x + Math.cos(a) * r, p.y + Math.sin(a) * r);
+        }
+        ctx.closePath();
+      }
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
+  }
+
+  private drawShots(world: World, o: FrameOptions): void {
+    const { ctx } = this;
+    ctx.beginPath();
+    for (const s of world.shots) {
+      if (s.heavy) continue;
+      const x = lerp(s.px, s.x, o.alpha);
+      const y = lerp(s.py, s.y, o.alpha);
+      ctx.moveTo(x, y);
+      ctx.lineTo(x - s.vx * 0.021, y - s.vy * 0.021);
+    }
+    ctx.strokeStyle = COLOR.ship;
+    ctx.globalAlpha = 0.35;
+    ctx.lineWidth = 9;
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = '#e6fdff';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    for (const s of world.shots) {
+      if (!s.heavy) continue;
+      const x = lerp(s.px, s.x, o.alpha);
+      const y = lerp(s.py, s.y, o.alpha);
+      this.glow(COLOR.ship, x, y, s.r * 3.4, 1);
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(Math.atan2(s.vy, s.vx));
+      ctx.fillStyle = COLOR.ship;
+      ctx.globalAlpha = 0.4;
+      ctx.beginPath();
+      ctx.moveTo(-s.r * 5, 0);
+      ctx.lineTo(0, -s.r);
+      ctx.arc(0, 0, s.r, -Math.PI / 2, Math.PI / 2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(0, 0, s.r * 0.72, 0, TAU);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  /** 建立敵人外形的路徑；每種輪廓都不同，不靠顏色也分得出來。 */
+  private enemyShape(kind: Enemy['kind'], x: number, y: number, angle: number, size = 1): void {
+    const { ctx } = this;
+    const at = (a: number, r: number, move: boolean) => {
+      const px = x + Math.cos(angle + a) * r * size;
+      const py = y + Math.sin(angle + a) * r * size;
+      if (move) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    };
+    ctx.beginPath();
+    if (kind === 'seeker') {
+      at(0, 21, true);
+      at(2.45, 19, false);
+      at(Math.PI, 7, false);
+      at(-2.45, 19, false);
+    } else if (kind === 'gunner') {
+      for (let i = 0; i < 4; i++) at((i * TAU) / 4 + Math.PI / 4, 22, i === 0);
+    } else {
+      const n = kind === 'splitter' ? 6 : 3;
+      const r = kind === 'splitter' ? 28 : 13;
+      for (let i = 0; i < n; i++) at((i * TAU) / n, r, i === 0);
+    }
+    ctx.closePath();
+  }
+
+  private drawEnemy(e: Enemy, o: FrameOptions): void {
+    const { ctx } = this;
+    const x = lerp(e.px, e.x, o.alpha);
+    const y = lerp(e.py, e.y, o.alpha);
+    const color = ENEMY_COLOR[e.kind];
+    const pop = e.age < 0.18 ? 0.5 + (e.age / 0.18) * 0.5 : 1;
+    this.glow(color, x, y, e.r * 2.6, e.state === 'dash' ? 1 : 0.55);
+    this.enemyShape(e.kind, x, y, e.angle, pop);
+    ctx.fillStyle = e.flash > 0 ? '#ffffff' : '#10122a';
+    ctx.fill();
+    ctx.strokeStyle = e.flash > 0 ? '#ffffff' : color;
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    if (e.flash > 0) return;
+
+    ctx.lineWidth = 2;
+    const c = Math.cos(e.angle);
+    const s = Math.sin(e.angle);
+    if (e.kind === 'gunner') {
+      const charge = e.state === 'aim' ? 1 - e.timer / GUNNER.windup : 0;
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + c * 25, y + s * 25);
+      ctx.stroke();
+      ctx.fillStyle = charge > 0 ? COLOR.threat : color;
+      ctx.beginPath();
+      ctx.arc(x, y, 5 + charge * 5, 0, TAU);
+      ctx.fill();
+    } else if (e.kind === 'splitter') {
+      // 裂縫：看得出它會裂成三塊
+      ctx.globalAlpha = 0.75;
+      ctx.beginPath();
+      for (let i = 0; i < 3; i++) {
+        const a = e.angle + (i * TAU) / 3;
+        ctx.moveTo(x, y);
+        ctx.lineTo(x + Math.cos(a) * 26, y + Math.sin(a) * 26);
+      }
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    } else if (e.kind === 'seeker') {
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.arc(x + c * 4, y + s * 4, 3.4, 0, TAU);
+      ctx.fill();
+    }
+  }
+
+  private drawEnemyShots(world: World, o: FrameOptions): void {
+    const { ctx } = this;
+    for (const b of world.enemyShots) {
+      const x = lerp(b.px, b.x, o.alpha);
+      const y = lerp(b.py, b.y, o.alpha);
+      const r = b.r + Math.sin(b.age * 18) * 1;
+      this.glow(COLOR.threat, x, y, 24, 0.9);
+      ctx.fillStyle = COLOR.threat;
+      ctx.beginPath();
+      ctx.arc(x, y, r + 1.5, 0, TAU);
+      ctx.fill();
+      ctx.fillStyle = '#fff3e8';
+      ctx.beginPath();
+      ctx.arc(x, y, r * 0.55, 0, TAU);
+      ctx.fill();
+    }
+  }
+
+  private drawShip(world: World, fx: Effects, o: FrameOptions): void {
+    const { ctx } = this;
+    const p = world.player;
+    const x = lerp(p.px, p.x, o.alpha);
+    const y = lerp(p.py, p.y, o.alpha);
+    this.glow(COLOR.ship, x, y, 48, 0.6);
+
+    // 重擊的冷卻環：滿一圈就能用；蓄力時變成往內收的白圈
+    if (!world.demo) {
+      const ready = 1 - p.heavyCd / HEAVY.cooldown;
+      ctx.lineWidth = 2.5;
+      ctx.strokeStyle = ready >= 1 ? COLOR.ship : '#6b83b8';
+      ctx.globalAlpha = ready >= 1 ? 0.55 : 0.75;
+      ctx.beginPath();
+      ctx.arc(x, y, 27, -Math.PI / 2, -Math.PI / 2 + TAU * ready);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+      if (p.charging) {
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2 + p.charge * 3;
+        ctx.globalAlpha = 0.4 + p.charge * 0.6;
+        ctx.beginPath();
+        ctx.arc(x, y, lerp(58, 27, p.charge), 0, TAU);
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+        this.glow('#ffffff', x + Math.cos(p.aim) * 22, y + Math.sin(p.aim) * 22, 10 + p.charge * 22, 0.9);
+      }
+    }
+
+    const blink = p.invuln > 0 && !fx.reduced && Math.floor(o.time * 16) % 2 === 0;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(p.aim);
+    if (fx.muzzle > 0) {
+      const m = fx.muzzle;
+      const big = 1 + fx.muzzlePower * 2.2;
+      ctx.fillStyle = COLOR.ship;
+      ctx.globalAlpha = 0.7 * m;
+      ctx.beginPath();
+      ctx.moveTo(18, -7 * big);
+      ctx.lineTo(18 + 34 * m * big, 0);
+      ctx.lineTo(18, 7 * big);
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.globalAlpha = m;
+      ctx.beginPath();
+      ctx.moveTo(17, -3.5 * big);
+      ctx.lineTo(17 + 20 * m * big, 0);
+      ctx.lineTo(17, 3.5 * big);
+      ctx.fill();
+    }
+    ctx.globalAlpha = blink ? 0.45 : 1;
+    // 槍管會被每一發往後推
+    ctx.translate(-fx.muzzle * (2.5 + fx.muzzlePower * 6), 0);
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.moveTo(4, 0);
+    ctx.lineTo(19, 0);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(12, 0);
+    ctx.lineTo(-8, -SHIP.r - 1);
+    ctx.lineTo(-13, -6);
+    ctx.lineTo(-7, 0);
+    ctx.lineTo(-13, 6);
+    ctx.lineTo(-8, SHIP.r + 1);
+    ctx.closePath();
+    // 全場只有自己是實心的，混亂時一眼就找得到
+    ctx.fillStyle = COLOR.ship;
+    ctx.fill();
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  private drawRings(fx: Effects): void {
+    const { ctx } = this;
+    for (const r of fx.rings) {
+      const k = 1 - r.life / r.max;
+      ctx.globalAlpha = (1 - k) * 0.8;
+      ctx.strokeStyle = r.color;
+      ctx.lineWidth = r.width * (1 - k) + 0.5;
+      ctx.beginPath();
+      ctx.arc(r.x, r.y, lerp(r.r, r.to, 1 - (1 - k) ** 3), 0, TAU);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  private drawPopups(fx: Effects): void {
+    const { ctx } = this;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    for (const p of fx.popups) {
+      ctx.globalAlpha = clamp(p.life * 2.6, 0, 0.9);
+      ctx.fillStyle = p.color;
+      ctx.font = `700 ${p.size}px system-ui, sans-serif`;
+      ctx.fillText(p.text, p.x, p.y);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  private drawCrosshair(x: number, y: number, world: World): void {
+    const { ctx } = this;
+    const ready = world.player.heavyCd === 0;
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 2;
+    ctx.globalAlpha = 0.9;
+    ctx.beginPath();
+    for (let i = 0; i < 4; i++) {
+      const a = (i * TAU) / 4;
+      ctx.moveTo(x + Math.cos(a) * 7, y + Math.sin(a) * 7);
+      ctx.lineTo(x + Math.cos(a) * 14, y + Math.sin(a) * 14);
+    }
+    ctx.stroke();
+    ctx.fillStyle = ready ? COLOR.ship : '#ffffff';
+    ctx.beginPath();
+    ctx.arc(x, y, 2, 0, TAU);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+  }
+
+  /** 開始畫面：標出子彈方向和船的方向相反 */
+  private drawDemoArrows(world: World): void {
+    const { ctx } = this;
+    const p = world.player;
+    const speed = Math.hypot(p.vx, p.vy);
+    // 反向開槍煞車時兩個方向相同，標出來只會混淆
+    if (speed < 90 || Math.cos(p.aim) * p.vx > 0) return;
+    const a = Math.atan2(p.vy, p.vx);
+    ctx.save();
+    ctx.globalAlpha = clamp((speed - 90) / 140, 0, 1);
+    ctx.strokeStyle = ctx.fillStyle = COLOR.shard;
+    ctx.lineWidth = 4;
+    const x0 = p.x + Math.cos(a) * 40;
+    const y0 = p.y + Math.sin(a) * 40;
+    const x1 = p.x + Math.cos(a) * 86;
+    const y1 = p.y + Math.sin(a) * 86;
+    ctx.beginPath();
+    ctx.moveTo(x0, y0);
+    ctx.lineTo(x1, y1);
+    ctx.moveTo(x1 - Math.cos(a - 0.7) * 14, y1 - Math.sin(a - 0.7) * 14);
+    ctx.lineTo(x1, y1);
+    ctx.lineTo(x1 - Math.cos(a + 0.7) * 14, y1 - Math.sin(a + 0.7) * 14);
+    ctx.stroke();
+    ctx.font = '700 17px "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const label = (text: string, x: number) => ctx.fillText(text, clamp(x, 50, world.w - 50), p.y - 32);
+    label('船飛這邊', p.x + Math.cos(a) * 66);
+    ctx.fillStyle = COLOR.ship;
+    label('子彈打這邊', p.x + Math.cos(p.aim) * 82);
+    ctx.restore();
+  }
+
+  /** 受擊與只剩一格時的紅色邊緣。畫在敵人和船的下面，才不會遮住它們。 */
+  private drawDanger(world: World, fx: Effects, o: FrameOptions): void {
+    const { ctx } = this;
+    const low = world.player.hp === 1 && !world.over && !world.demo ? 0.22 + (fx.reduced ? 0 : Math.sin(o.time * 5) * 0.06) : 0;
+    const red = Math.max(low, fx.hurtFlash * (fx.reduced ? 0.25 : 0.7));
+    if (red > 0) {
+      ctx.save();
+      ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+      const m = Math.hypot(this.cssW, this.cssH) / 2;
+      const g = ctx.createRadialGradient(this.cssW / 2, this.cssH / 2, m * 0.45, this.cssW / 2, this.cssH / 2, m);
+      g.addColorStop(0, '#ff304000');
+      g.addColorStop(1, '#ff3040');
+      ctx.globalAlpha = red;
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, this.cssW, this.cssH);
+      ctx.restore();
+    }
+  }
+}
