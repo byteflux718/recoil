@@ -109,10 +109,11 @@ export class Effects {
         const dx = Math.cos(e.aim);
         const dy = Math.sin(e.aim);
         this.muzzle = 1;
-        this.muzzlePower = 0;
-        this.burst(e.x, e.y, COLOR.ship, 3, 420, { angle: e.aim, spread: 0.35, life: 0.16, size: 1.8 });
-        this.grid.push(e.x, e.y, 110, 0, dx * 70, dy * 70);
-        this.kick(-dx * 1.6, -dy * 1.6);
+        const big = Math.max(1, Math.min(4, e.power));
+        this.muzzlePower = (big - 1) / 5;
+        this.burst(e.x, e.y, COLOR.ship, Math.round(3 * big), 420 + 60 * (big - 1), { angle: e.aim, spread: 0.35, life: 0.16, size: 1.8 });
+        this.grid.push(e.x, e.y, 80 + 30 * big, 0, dx * 70 * Math.min(big, e.power), dy * 70 * Math.min(big, e.power));
+        this.kick(-dx * 1.6 * Math.min(4, e.power), -dy * 1.6 * Math.min(4, e.power));
         break;
       }
       case 'heavy': {
@@ -130,6 +131,12 @@ export class Effects {
         this.stop(0.045, true);
         break;
       }
+      case 'windFull':
+        this.muzzle = Math.max(this.muzzle, 0.5);
+        break;
+      case 'overheat':
+        this.burst(e.x, e.y, '#c9d6f5', 16, 200, { life: 0.7, size: 3 });
+        break;
       case 'hit':
         this.burst(e.x, e.y, ENEMY_COLOR[e.kind], 4, 260, { angle: e.angle + Math.PI, spread: 0.8, life: 0.25, size: 1.8 });
         break;

@@ -4,25 +4,33 @@ import { CAP, GUN, HEAVY, SHARD, SHIP, SPAWN, SPLITTER } from './config.ts';
 import { separate, steer, stepGunner, stepSplitter, turnToward } from './enemies.ts';
 import { Rng } from './rng.ts';
 import { applyRecoil, circlesHit, clamp, difficulty, lerp, limitSpeed, multiplier, segmentHitsCircle } from './rules.ts';
+import { SHIPS, type ShipId } from './ships.ts';
 import type { Enemy, Input, Shot, World } from './types.ts';
 import { loadout, noUpgrades } from './upgrades.ts';
 import { stepWaves, threat, waveLength } from './waves.ts';
 
-export function createWorld(seed: number, w: number, h: number, demo = false): World {
+export interface WorldOptions {
+  ship?: ShipId;
+  /** 每日挑戰用：出怪順序不受玩家影響 */
+  planned?: boolean;
+}
+
+export function createWorld(seed: number, w: number, h: number, demo = false, o: WorldOptions = {}): World {
+  const ship = o.ship ?? 'comet';
   const x = w / 2;
   const y = h / 2;
   return {
-    w, h, rng: new Rng(seed), t: 0, over: false, demo,
+    w, h, rng: new Rng(seed), ship, plan: o.planned ? { seed: seed >>> 0, beat: 0, boss: new Rng(seed ^ 0x2f6e2b1) } : null, t: 0, over: false, demo,
     player: {
       x, y, px: x, py: y, vx: 0, vy: 0, r: SHIP.r, aim: 0, hp: SHIP.hp,
-      invuln: 0, gunCd: 0, heavyCd: 0, charge: 0, charging: false,
+      invuln: 0, gunCd: 0, heavyCd: 0, charge: 0, charging: false, wind: 0, heat: 0, hot: false,
       maxHp: SHIP.hp, campT: 0, campX: x, campY: y,
     },
     enemies: [], shots: [], enemyShots: [], shards: [], warnings: [], zones: [], mines: [], flames: [], flameT: 0,
     score: 0, kills: 0, combo: 0, comboT: 0, maxCombo: 0,
     spawnT: SPAWN.firstDelay, nextId: 1, events: [],
     wave: 1, phase: 'fight', waveT: waveLength(1), waveNew: true, boss: null, bossesDown: 0,
-    cardRng: new Rng(seed ^ 0x5bd1e995), offer: null, upgrades: noUpgrades(), picked: [], gun: loadout(noUpgrades()),
+    cardRng: new Rng(seed ^ 0x5bd1e995), offer: null, upgrades: noUpgrades(), picked: [], gun: loadout(noUpgrades(), ship),
   };
 }
 
@@ -89,11 +97,30 @@ function stepPlayer(world: World, input: Input, dt: number): void {
     p.charge = Math.min(1, p.charge + dt / HEAVY.chargeTime);
   } else if (p.charging) {
     fireHeavy(world);
-  } else if (input.fire && p.gunCd === 0) {
+  } else if (gun.windup) {
+    if (input.fire) {
+      const before = p.wind;
+      p.wind = Math.min(1, p.wind + dt / gun.interval);
+      if (before < 1 && p.wind === 1) world.events.push({ type: 'windFull' });
+    } else if (p.wind > 0 && p.gunCd === 0) {
+      fireGun(world, Math.max(MIN_WIND, p.wind));
+      p.wind = 0;
+    }
+  } else if (input.fire && p.gunCd === 0 && !p.hot) {
     fireGun(world);
   }
+  if (gun.heat) {
+    const firing = input.fire && !p.hot && !p.charging;
+    p.heat = clamp(p.heat + (firing ? dt / gun.heat.time : -dt / gun.heat.cool), 0, 1);
+    if (p.heat === 1) {
+      p.hot = true;
+      world.events.push({ type: 'overheat', x: p.x, y: p.y });
+    } else if (p.heat <= gun.heat.resume) p.hot = false;
+  }
 
-  const drag = Math.exp(-(input.fire || p.charging ? SHIP.drag : gun.coastDrag) * dt);
+  // 重錘放開才射，若放開就煞車會煞掉剛得到的推力，所以改成蓄滿後按著才算停火
+  const coasting = !p.charging && (gun.windup ? p.wind >= 1 : !input.fire);
+  const drag = Math.exp(-(coasting ? gun.coastDrag : gun.drag) * dt);
   p.vx *= drag;
   p.vy *= drag;
   const pull = bossPull(world);
@@ -108,7 +135,7 @@ function stepPlayer(world: World, input: Input, dt: number): void {
   }
   p.x += p.vx * dt;
   p.y += p.vy * dt;
-  const hit = bounce(world, p, SHIP.bounce);
+  const hit = bounce(world, p, gun.bounce);
   if (hit) world.events.push(hit);
 }
 
@@ -124,22 +151,27 @@ function addShot(world: World, aim: number, speed: number, r: number, dmg: numbe
   });
 }
 
-function fireGun(world: World): void {
+/** 重錘輕點一下的最低力道 */
+const MIN_WIND = 0.2;
+
+/** power 是蓄力比例；連射的船永遠是 1 */
+function fireGun(world: World, power = 1): void {
   const p = world.player;
   const { gun } = world;
-  p.gunCd = gun.interval;
+  p.gunCd = gun.windup ? gun.interval * MIN_WIND : gun.interval;
   for (const back of gun.tail ? [0, Math.PI] : [0]) {
     for (let i = 0; i < gun.pellets; i++) {
       const fan = (i - (gun.pellets - 1) / 2) * gun.spread;
-      addShot(world, p.aim + back + fan + world.rng.range(-GUN.spread, GUN.spread), GUN.speed, gun.r, gun.dmg, {
-        bounces: gun.bounces, pierce: gun.pierce, life: gun.shotLife, push: (GUN.recoil * 1.6) / gun.pellets,
+      addShot(world, p.aim + back + fan + world.rng.range(-gun.spray, gun.spray), gun.speed, gun.r * (0.5 + power / 2), gun.dmg * power, {
+        bounces: gun.bounces, pierce: power < 1 ? 0 : gun.pierce, life: gun.shotLife, push: (gun.selfPush * power) / gun.pellets,
       });
     }
     world.events.push({
       type: 'shot', x: p.x + Math.cos(p.aim + back) * GUN.muzzle, y: p.y + Math.sin(p.aim + back) * GUN.muzzle, aim: p.aim + back,
+      power: (SHIPS[world.ship].recoil * power) / GUN.recoil,
     });
   }
-  applyRecoil(p, p.aim, gun.recoil, gun.speedCap);
+  applyRecoil(p, p.aim, gun.recoil * power, gun.speedCap);
 }
 
 /** 碎片回擊：從船射出追蹤彈，沒有後座力 */

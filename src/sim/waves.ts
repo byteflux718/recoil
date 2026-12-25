@@ -2,6 +2,7 @@ import { addZone, spawnBoss } from './boss.ts';
 import { addEnemy } from './combat.ts';
 import { BOSS, CAMP, OPENING, REF_AREA, SPAWN, WAVE, type SpawnKind } from './config.ts';
 import { circlesHit, clamp, difficulty } from './rules.ts';
+import { Rng } from './rng.ts';
 import type { World } from './types.ts';
 import { drawOffer, isUpgrade, loadout } from './upgrades.ts';
 
@@ -11,12 +12,26 @@ export const waveLength = (wave: number) => Math.min(WAVE.max, WAVE.base + WAVE.
 /** 打倒頭目後難度直接往前跳，不只跟著時間走 */
 export const threat = (world: World) => world.t + world.bossesDown * 12;
 
+/** 每日挑戰選敵人種類時用的難度：只看第幾波，所以每個人都一樣 */
+export function plannedThreat(wave: number): number {
+  let t = 0;
+  for (let i = 1; i < wave; i++) t += isBossWave(i) ? 40 : waveLength(i);
+  return t + waveLength(wave) / 2;
+}
+
+/** 這一批出怪用的亂數。每日挑戰由種子、波次、批次算出，和玩家之前做了什麼無關。 */
+function nextBeat(world: World): Rng {
+  const { plan } = world;
+  if (!plan) return world.rng;
+  return new Rng(Math.imul(plan.seed ^ Math.imul(world.wave, 0x9e3779b1), 0x85ebca6b) ^ Math.imul(++plan.beat, 0xc2b2ae35));
+}
+
 export function stepWaves(world: World, dt: number): void {
   if (world.waveNew) {
     world.waveNew = false;
     world.events.push({ type: 'wave', wave: world.wave, boss: isBossWave(world.wave) });
     if (isBossWave(world.wave)) spawnBoss(world);
-    else if (world.wave === 1) for (let i = 0; i < OPENING; i++) addWarning(world, 'seeker');
+    else if (world.wave === 1) for (let i = 0; i < OPENING; i++) addWarning(world, 'seeker', nextBeat(world));
   }
   if (world.phase === 'clear') {
     world.waveT -= dt;
@@ -63,7 +78,7 @@ export function choose(world: World, i: number): boolean {
   world.picked.push(id);
   if (isUpgrade(id)) {
     world.upgrades[id]++;
-    world.gun = loadout(world.upgrades);
+    world.gun = loadout(world.upgrades, world.ship);
     if (id === 'hull') p.hp++;
     p.maxHp = world.gun.maxHp;
   } else if (id === 'repair') p.hp = Math.min(p.maxHp, p.hp + 2);
@@ -77,6 +92,8 @@ export function choose(world: World, i: number): boolean {
   // 選卡時放開的重擊不該在開場突然射出去
   p.charging = false;
   p.charge = 0;
+  p.wind = 0;
+  if (world.plan) world.plan.beat = 0;
   p.campT = 0;
   p.invuln = Math.max(p.invuln, id === 'shield' ? 6 : 0.8);
   return true;
@@ -90,9 +107,11 @@ function stepSpawns(world: World, dt: number): void {
   if (world.spawnT > 0) return;
   // 小場地（手機）同樣數量會更擠，所以出怪稍慢
   const crowd = clamp(Math.sqrt(REF_AREA / (world.w * world.h)), 0.8, 1.45);
-  world.spawnT = d.spawnInterval * crowd * world.rng.range(0.8, 1.2);
-  const n = world.rng.next() < d.pairChance ? 2 : 1;
-  for (let i = 0; i < n && alive + i < d.maxAlive; i++) addWarning(world, pickKind(world, d.weights));
+  const rng = nextBeat(world);
+  const mix = world.plan ? difficulty(plannedThreat(world.wave)) : d;
+  world.spawnT = d.spawnInterval * crowd * rng.range(0.8, 1.2);
+  const n = rng.next() < mix.pairChance ? 2 : 1;
+  for (let i = 0; i < n && alive + i < d.maxAlive; i++) addWarning(world, pickKind(rng, mix.weights), rng);
 }
 
 /** 頭目戰只來少量追獵者，讓連擊接得下去 */
@@ -101,7 +120,7 @@ function stepBossAdds(world: World, dt: number): void {
   world.spawnT -= dt;
   if (world.spawnT > 0) return;
   world.spawnT = BOSS.adds.every;
-  if (world.enemies.length - 1 + world.warnings.length < BOSS.adds.max) addWarning(world, 'seeker');
+  if (world.enemies.length - 1 + world.warnings.length < BOSS.adds.max) addWarning(world, 'seeker', nextBeat(world));
 }
 
 function stepWarnings(world: World, dt: number): void {
@@ -134,9 +153,9 @@ function stepCamping(world: World, dt: number): void {
   addZone(world, p.x, p.y, CAMP.r, CAMP.warn);
 }
 
-function pickKind(world: World, weights: Record<SpawnKind, number>): SpawnKind {
+function pickKind(rng: Rng, weights: Record<SpawnKind, number>): SpawnKind {
   const kinds = Object.keys(weights) as SpawnKind[];
-  let roll = world.rng.next() * kinds.reduce((s, k) => s + weights[k], 0);
+  let roll = rng.next() * kinds.reduce((s, k) => s + weights[k], 0);
   for (const k of kinds) {
     roll -= weights[k];
     if (roll < 0) return k;
@@ -144,8 +163,8 @@ function pickKind(world: World, weights: Record<SpawnKind, number>): SpawnKind {
   return 'seeker';
 }
 
-export function addWarning(world: World, kind: SpawnKind): void {
-  const { rng, player: p } = world;
+export function addWarning(world: World, kind: SpawnKind, rng: Rng): void {
+  const p = world.player;
   let best = { x: 0, y: 0, d: -1 };
   // 隨機試幾個點，取第一個夠遠的；都不夠遠就取最遠的
   for (let i = 0; i < 12 && best.d < SPAWN.minDist; i++) {

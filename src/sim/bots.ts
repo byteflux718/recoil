@@ -1,4 +1,4 @@
-import { BOSS, GUN, STEP } from './config.ts';
+import { BOSS, STEP } from './config.ts';
 import { Rng } from './rng.ts';
 import type { Input, World } from './types.ts';
 import { bossPull } from './boss.ts';
@@ -24,7 +24,7 @@ export function randomBot(seed: number): Bot {
       aim = rng.angle();
       heavy = rng.next() < 0.12;
     }
-    return { aim, fire: true, heavy };
+    return release(w, { aim, fire: true, heavy });
   };
 }
 
@@ -40,7 +40,7 @@ export function aimBot(seed: number): Bot {
       const e = nearest(w);
       if (e) aim = Math.atan2(e.y - p.y, e.x - p.x) + rng.range(-0.12, 0.12);
     }
-    return { aim, fire: w.enemies.length > 0, heavy: false };
+    return release(w, { aim, fire: w.enemies.length > 0, heavy: false });
   };
 }
 
@@ -58,6 +58,9 @@ function nearest(w: World) {
   return best;
 }
 
+/** 重錘要放開才會射：蓄滿就放開一步 */
+const release = (w: World, i: Input): Input => (w.gun.windup && w.player.wind >= 1 ? { ...i, fire: false } : i);
+
 /** 會同時考慮攻擊和閃躲的玩家；每 react 秒才重新決定一次，瞄準有誤差 */
 export function skilledBot(seed: number, react = 0.18, wobble = 0.08): Bot {
   const rng = new Rng(seed);
@@ -65,7 +68,7 @@ export function skilledBot(seed: number, react = 0.18, wobble = 0.08): Bot {
   let next = 0;
   return (w) => {
     if (out.heavy) out = { ...out, heavy: false };
-    if (w.t < next) return out;
+    if (w.t < next) return release(w, out);
     next = w.t + react;
     const p = w.player;
     const look = 0.42;
@@ -102,9 +105,9 @@ export function skilledBot(seed: number, react = 0.18, wobble = 0.08): Bot {
       if (i >= 0) {
         for (const e of w.enemies) {
           const d = Math.hypot(e.x - p.x, e.y - p.y);
-          const ea = Math.atan2(e.y + e.vy * (d / GUN.speed) - p.y, e.x + e.vx * (d / GUN.speed) - p.x);
+          const ea = Math.atan2(e.y + e.vy * (d / w.gun.speed) - p.y, e.x + e.vx * (d / w.gun.speed) - p.x);
           const off = Math.abs(Math.atan2(Math.sin(ea - a), Math.cos(ea - a)));
-          if (off < 0.14) {
+          if (off < 0.14 && (w.ship !== 'flare' || d < w.gun.speed * w.gun.shotLife + e.r)) {
             score += 0.45 + 60 / (d + 100);
             aim = ea;
           }
@@ -116,7 +119,7 @@ export function skilledBot(seed: number, react = 0.18, wobble = 0.08): Bot {
       }
     }
     if (p.heavyCd === 0 && dangerAt(p.x + p.vx * 0.2, p.y + p.vy * 0.2) > 0.95) out.heavy = true;
-    return out;
+    return release(w, out);
   };
 }
 

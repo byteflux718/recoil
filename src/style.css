@@ -76,6 +76,7 @@ body:not([data-phase='playing'], [data-phase='paused'], [data-phase='dying'], [d
 #banner span { font-size: 18px; font-weight: 600; }
 #banner.boss b { color: #ffb3f5; }
 #coach {
+  word-break: keep-all;
   position: fixed;
   inset: auto 16px calc(var(--safe-b) + 13vh);
   text-align: center;
@@ -123,6 +124,9 @@ body.touch .mouse-only, body:not(.touch) .touch-only { display: none; }
 body[data-phase='title'] #title,
 body[data-phase='paused'] #paused,
 body[data-phase='picking'] #pick,
+body[data-phase='daily'] #daily,
+body[data-phase='ships'] #ships,
+body[data-phase='share'] #share,
 body[data-phase='results'] #results { display: flex; }
 
 #title {
@@ -153,6 +157,16 @@ button { font-family: inherit; }
 }
 .primary:hover { background: #a5f8ff; }
 .primary:active { transform: translateY(3px); }
+.menu { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+.menu-row { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 12px; }
+.second {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; padding: 10px 22px;
+  border: 2px solid #47609f; border-radius: 13px; background: #0d1430d0; color: var(--ink); font-size: 18px; font-weight: 700; cursor: pointer;
+}
+.second:hover { border-color: var(--ship); background: #122046; }
+.second .hull-svg { width: 34px; height: 26px; }
+.hull-svg { stroke: #fff; stroke-width: 2.5; }
+.hull-svg .body { fill: var(--ship); }
 .ghost { padding: 12px 24px; border: 0; background: none; color: var(--ink); font-size: 17px; cursor: pointer; border-radius: 12px; }
 .ghost:hover { background: #ffffff14; }
 :focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
@@ -165,6 +179,53 @@ button { font-family: inherit; }
 
 .panel { flex-direction: column; align-items: center; justify-content: center; gap: 14px; text-align: center; background: #070a14c4; padding: 20px; }
 .panel h2 { font-size: 22px; font-weight: 700; color: var(--dim); }
+.panel.solid { background: #070a14f7; }
+.panel.solid, #results { justify-content: safe center; overflow-y: auto; touch-action: pan-y; }
+#daily { gap: 12px; }
+#daily h2 { font-size: 30px; font-weight: 900; color: var(--ink); }
+#d-date { font-size: clamp(34px, 7vmin, 52px); font-weight: 900; line-height: 1.1; color: var(--shard); font-variant-numeric: tabular-nums; }
+#d-note { font-size: 18px; font-weight: 700; color: #ffd98a; max-width: 30em; }
+#d-note:empty, #d-today[hidden] { display: none; }
+#d-ship { display: flex; align-items: center; gap: 16px; text-align: left; font-size: 17px; }
+#d-ship .hull-svg { flex: none; width: 92px; height: 70px; }
+#d-ship b { display: block; font-size: 23px; }
+#d-info { font-size: 16px; line-height: 1.5; max-width: 28em; text-wrap: balance; }
+#d-left { font-size: 16px; color: var(--dim); font-variant-numeric: tabular-nums; }
+#daily .stats { margin: 4px 0; }
+#ships { gap: 18px; }
+#ships h2 { font-size: 30px; font-weight: 900; color: var(--ink); }
+#ship-list { display: flex; gap: 16px; width: min(1040px, 100%); }
+.ship-card {
+  position: relative; flex: 1 1 0; display: flex; flex-direction: column; align-items: center; gap: 14px; min-width: 0;
+  padding: 30px 14px 20px; border: 2px solid #35467e; border-radius: 16px; background: #0d1430; color: var(--ink); font: inherit; cursor: pointer;
+}
+.ship-card:not(.locked):hover { background: #122046; border-color: var(--ship); }
+.ship-card[aria-pressed='true'] { border-color: var(--ship); background: #0d2a3c; }
+.ship-card .hull-svg { flex: none; width: 118px; height: 90px; }
+.ship-card.locked { cursor: default; border-style: dashed; }
+.ship-card.locked .hull-svg { stroke: #7d90c0; }
+.ship-card.locked .hull-svg .body { fill: #1c2850; }
+.ship-text { display: flex; flex-direction: column; gap: 7px; flex: 1; }
+.ship-text b { font-size: 24px; font-weight: 800; }
+.how { font-size: 16px; line-height: 1.4; flex: 1; }
+/* 中文只在標點處換行，不把詞切開 */
+.how, #d-ship, #d-note { word-break: keep-all; }
+.state { font-size: 17px; font-weight: 700; color: var(--ship); }
+.lock { font-size: 16px; font-weight: 700; line-height: 1.35; color: #ffd98a; }
+.lock i { margin-left: 8px; font-style: normal; white-space: nowrap; color: var(--ink); }
+.ship-card kbd { position: absolute; top: 10px; left: 13px; font: inherit; font-size: 16px; font-weight: 700; color: var(--dim); }
+#share { flex-direction: row; flex-wrap: wrap; align-content: center; gap: 18px 36px; }
+#share h2 { flex: 1 0 100%; font-size: 26px; color: var(--ink); font-weight: 800; }
+#s-img { width: min(520px, 90vw, 62vh); aspect-ratio: 1; border-radius: 12px; -webkit-touch-callout: default; touch-action: auto; }
+.share-side { display: flex; flex-direction: column; align-items: center; gap: 12px; width: min(340px, 90vw); }
+#s-share[hidden], #s-status:empty { display: none; }
+#s-status { font-size: 17px; line-height: 1.4; font-weight: 700; color: var(--shard); }
+#s-text {
+  width: 100%; padding: 12px; border: 1px solid #35467e; border-radius: 10px; background: #0d1430; color: var(--ink);
+  font: inherit; font-size: 16px; line-height: 1.5; resize: none; -webkit-user-select: text; user-select: text; touch-action: auto;
+}
+#r-unlock { padding: 9px 20px; border: 2px solid #ffd98a; border-radius: 12px; background: #2b2410; color: #ffe7b3; font-size: 18px; font-weight: 700; cursor: pointer; }
+#r-unlock:empty { display: none; }
 #paused h2 { font-size: 46px; font-weight: 900; color: var(--ink); margin-bottom: 14px; }
 #pick { gap: 22px; z-index: 4; background: #070a14b0; }
 #pick h2 { font-size: 26px; font-weight: 800; color: var(--ink); }
@@ -185,12 +246,12 @@ button { font-family: inherit; }
 .gain { font-size: 17px; line-height: 1.4; }
 .cost { font-size: 16px; line-height: 1.4; color: #ffb59f; }
 .card kbd { position: absolute; top: 12px; left: 14px; font: inherit; font-size: 16px; font-weight: 700; color: var(--dim); }
-#r-build { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 16px; max-width: 640px; margin-bottom: 18px; font-size: 16px; }
+#r-build { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 16px; max-width: 640px; margin-bottom: 10px; font-size: 16px; }
 #r-build:empty { display: none; }
 #r-score { font-size: clamp(66px, 16vmin, 124px); font-weight: 900; line-height: 1; font-variant-numeric: tabular-nums; text-shadow: 0 0 34px #5ef3ff55; }
 #r-record { color: var(--shard); font-size: 20px; font-weight: 700; }
 #r-record:empty { display: none; }
-.stats { display: flex; flex-wrap: wrap; justify-content: center; gap: 14px 40px; margin: 14px 0 22px; }
+.stats { display: flex; flex-wrap: wrap; justify-content: center; gap: 14px 40px; margin: 10px 0 14px; }
 .stats dt { font-size: 15px; color: var(--dim); }
 .stats dd { font-size: 27px; font-weight: 800; margin-top: 3px; font-variant-numeric: tabular-nums; }
 #results { animation: appear 0.25s ease-out; }
@@ -212,6 +273,12 @@ button { font-family: inherit; }
   .card-icon { width: 50px; height: 50px; }
   .card-text { gap: 5px; }
   .keys { flex-direction: column; align-items: center; }
+  #ship-list { flex-direction: column; gap: 12px; }
+  .ship-card { flex: none; flex-direction: row; gap: 14px; padding: 16px 14px; text-align: left; }
+  .ship-card .hull-svg { width: 84px; height: 65px; }
+  .ship-text { gap: 5px; }
+  #s-text { display: none; }
+  #s-text.need { display: block; }
 }
 /* 手機橫向：標題在左、示範在右 */
 @media (max-height: 520px) and (orientation: landscape) {
@@ -227,6 +294,10 @@ button { font-family: inherit; }
   h1 { font-size: 72px; }
   .keys { flex-direction: column; align-items: flex-start; gap: 4px; font-size: 15px; }
   .panel { gap: 7px; }
+  .menu { align-items: flex-start; gap: 10px; }
+  .second { min-height: 44px; padding: 7px 16px; font-size: 17px; }
+  .primary { padding: 11px 34px 12px; }
+  .ghost { padding: 9px 18px; }
   .stats { margin: 4px 0 4px; gap: 8px 30px; }
   .stats dd { font-size: 22px; }
   #r-build { margin-bottom: 4px; }
@@ -238,6 +309,32 @@ button { font-family: inherit; }
   #banner { top: 26vh; }
   #r-score { font-size: 50px; }
   #coach { bottom: 24px; }
+  #results .menu-row, #daily .menu-row { gap: 10px; }
+  #r-build { max-width: none; font-size: 15px; gap: 6px 12px; }
+  /* 每日挑戰：資訊在左、按鈕在右 */
+  body[data-phase='daily'] #daily {
+    display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(220px, 1fr); align-content: center; justify-items: center; gap: 6px 24px;
+    padding: 12px calc(var(--safe-r) + 24px) 12px calc(var(--safe-l) + 24px);
+  }
+  #daily > :is(h2, #d-date, #d-note, #d-ship, .stats, #d-info) { grid-column: 1; }
+  #daily > :is(button, #d-left) { grid-column: 2; }
+  #d-start { grid-row: 2 / span 2; align-self: center; }
+  #d-today { grid-row: 4; align-self: center; }
+  #daily .to-title { grid-row: 5; align-self: center; }
+  #d-left { grid-row: 6; }
+  #daily h2 { font-size: 22px; }
+  #d-date { font-size: 32px; }
+  #d-note { font-size: 16px; }
+  #d-ship .hull-svg { width: 66px; height: 50px; }
+  #ships { gap: 8px; padding: 12px calc(var(--safe-r) + 14px) 8px calc(var(--safe-l) + 14px); }
+  #ships h2 { font-size: 24px; }
+  #ship-list { gap: 10px; }
+  .ship-card { padding: 12px 10px; gap: 8px; }
+  .ship-card .hull-svg { width: 84px; height: 62px; }
+  .ship-text b { font-size: 21px; }
+  #share h2, #s-text { display: none; }
+  #s-text.need { display: block; }
+  #s-img { width: min(330px, 86vh); }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }

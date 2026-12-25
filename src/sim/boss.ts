@@ -51,7 +51,7 @@ function enter(world: World, e: Enemy, b: BossState, mode: BossMode, dur: number
 export function stepBoss(world: World, e: Enemy, dt: number): void {
   const b = e.boss!;
   const p = world.player;
-  const { rng } = world;
+  const rng = world.plan?.boss ?? world.rng;
   b.t -= dt;
   e.angle += dt * (b.rage ? 1.5 : 0.8);
   b.pull = 0;

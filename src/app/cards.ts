@@ -1,3 +1,4 @@
+import type { ShipId } from '../sim/ships.ts';
 import { MAX_LEVEL, isUpgrade, type CardId, type UpgradeId, type Upgrades } from '../sim/upgrades.ts';
 
 interface CardText {
@@ -24,13 +25,16 @@ export const CARDS: Record<CardId, CardText> = {
   bonus: { name: '獎金', gain: '立刻加分，波數越高加越多', cost: '強化已全部疊滿', icon: 'M12 3l3 6 6 1-4.5 4 1 7-5.5-3-5.5 3 1-7L3 10l6-1z' },
 };
 
+/** 重錘放開才射擊，急煞改成蓄滿後按著才作用 */
+const WIND_BRAKE: CardText = { ...CARDS.brake, gain: '蓄滿後繼續按住，船會煞車', cost: '不能蓄著力滑行' };
+
 const icon = (id: CardId) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${CARDS[id].icon}"/></svg>`;
 
 /** 三張卡的 HTML。內容全部來自上面的固定文字。 */
-export function cardsHtml(offer: CardId[], have: Upgrades): string {
+export function cardsHtml(offer: CardId[], have: Upgrades, ship: ShipId): string {
   return offer
     .map((id, i) => {
-      const c = CARDS[id];
+      const c = ship === 'hammer' && id === 'brake' ? WIND_BRAKE : CARDS[id];
       const level = isUpgrade(id) && have[id] > 0 ? `<em>第 ${have[id] + 1} 級</em>` : '';
       return `<button type="button" class="card" data-i="${i}">
         <span class="card-icon">${icon(id)}</span>

@@ -47,7 +47,13 @@
       </header>
       <div id="stage" aria-hidden="true"></div>
       <footer>
-        <button id="start" class="primary" type="button">開始</button>
+        <div class="menu">
+          <button id="start" class="primary" type="button">開始</button>
+          <div class="menu-row">
+            <button id="to-daily" class="second" type="button">每日挑戰</button>
+            <button id="to-ships" class="second" type="button"></button>
+          </div>
+        </div>
         <dl class="keys mouse-only">
           <div><dt>按住左鍵</dt><dd>瞄準連射</dd></div>
           <div><dt>右鍵或空白鍵</dt><dd>按住蓄力，放開重擊</dd></div>
@@ -60,6 +66,42 @@
       </footer>
     </main>
 
+    <section id="daily" class="screen panel solid" role="dialog" aria-modal="true" aria-labelledby="daily-h">
+      <h2 id="daily-h">每日挑戰</h2>
+      <p id="d-date"></p>
+      <p id="d-note" role="status"></p>
+      <div id="d-ship"></div>
+      <dl class="stats">
+        <div><dt>最佳</dt><dd id="d-best"></dd></div>
+        <div><dt>挑戰次數</dt><dd id="d-tries"></dd></div>
+        <div><dt>連續天數</dt><dd id="d-streak"></dd></div>
+      </dl>
+      <p id="d-info"></p>
+      <button id="d-start" class="primary" type="button">開始挑戰</button>
+      <button id="d-today" class="second" type="button">改玩今天的</button>
+      <button class="ghost to-title" type="button">回主選單</button>
+      <p id="d-left"></p>
+    </section>
+
+    <section id="ships" class="screen panel solid" role="dialog" aria-modal="true" aria-labelledby="ships-h">
+      <h2 id="ships-h">選一艘船</h2>
+      <div id="ship-list"></div>
+      <button class="ghost to-title" type="button">回主選單</button>
+      <p class="mouse-only small">點選，或按 1 到 4；Esc 返回</p>
+    </section>
+
+    <section id="share" class="screen panel solid" role="dialog" aria-modal="true" aria-labelledby="share-h">
+      <h2 id="share-h">分享成績</h2>
+      <img id="s-img" alt="成績圖" />
+      <div class="share-side">
+        <button id="s-share" class="primary" type="button">分享</button>
+        <button id="s-save" class="second" type="button">下載圖片並複製文字</button>
+        <p id="s-status" role="status"></p>
+        <textarea id="s-text" readonly rows="6" aria-label="分享文字"></textarea>
+        <button id="s-back" class="ghost" type="button">返回</button>
+      </div>
+    </section>
+
     <section id="pick" class="screen panel" role="dialog" aria-modal="true" aria-labelledby="pick-h">
       <h2 id="pick-h"></h2>
       <div id="cards"></div>
@@ -70,6 +112,7 @@
       <h2 id="paused-h">暫停</h2>
       <button id="resume" class="primary" type="button">繼續</button>
       <button id="restart" class="ghost" type="button">重新開始</button>
+      <button class="ghost to-title" type="button">回主選單</button>
       <p class="mouse-only small">Esc 繼續，R 重新開始，M 靜音</p>
     </section>
 
@@ -77,8 +120,9 @@
       <h2 id="results-h">這局得分</h2>
       <div id="r-score">0</div>
       <p id="r-record"></p>
+      <button id="r-unlock" type="button"></button>
       <dl class="stats">
-        <div><dt>最高分</dt><dd id="r-best"></dd></div>
+        <div><dt id="r-best-label">最高分</dt><dd id="r-best"></dd></div>
         <div><dt>到達</dt><dd id="r-wave"></dd></div>
         <div><dt>最高連擊</dt><dd id="r-combo"></dd></div>
         <div><dt>存活時間</dt><dd id="r-time"></dd></div>
@@ -86,6 +130,10 @@
       </dl>
       <div id="r-build"></div>
       <button id="again" class="primary" type="button">再來一局</button>
+      <div class="menu-row">
+        <button id="to-share" class="second" type="button">分享成績</button>
+        <button class="ghost to-title" type="button">回主選單</button>
+      </div>
       <p class="mouse-only small">空白鍵或 R 也可以</p>
     </section>
     <script type="module" src="/src/main.ts"></script>

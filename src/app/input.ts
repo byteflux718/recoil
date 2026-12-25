@@ -32,7 +32,10 @@ export class Controls {
       this.setTouch(e.pointerType !== 'mouse');
       this.pressHeavy(`p${e.pointerId}`);
     });
-    window.addEventListener('contextmenu', (e) => e.preventDefault());
+    // 成績圖和分享文字要能長按存檔、複製
+    window.addEventListener('contextmenu', (e) => {
+      if (!(e.target as Element).closest?.('#s-img, #s-text')) e.preventDefault();
+    });
   }
 
   private setTouch(v: boolean): void {

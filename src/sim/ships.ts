@@ -1,0 +1,64 @@
+import { CAP, GUN, SHIP } from './config.ts';
+
+export const SHIP_IDS = ['comet', 'puck', 'flare', 'hammer'] as const;
+export type ShipId = (typeof SHIP_IDS)[number];
+export const isShip = (v: unknown): v is ShipId => SHIP_IDS.includes(v as ShipId);
+
+/** 一艘船的基本武器與飛行特性；強化再乘上去。四艘的平均推力差不多，差在推力怎麼來。 */
+export interface ShipSpec {
+  recoil: number;
+  /** 射擊間隔；重錘是蓄滿所需的時間 */
+  interval: number;
+  dmg: number;
+  r: number;
+  speed: number;
+  spray: number;
+  pierce: number;
+  life: number;
+  /** 射程本來就短，散彈強化不再另外縮短 */
+  short: boolean;
+  drag: number;
+  bounce: number;
+  speedCap: number;
+  /** 強化疊加後單發推力的上限 */
+  maxRecoil: number;
+  /** 散彈讓射擊間隔變長的倍率 */
+  scatterSlow: readonly [number, number, number];
+  /** 重砲強化的射速與傷害倍率 */
+  cannonSlow: readonly [number, number, number];
+  cannonDmg: readonly [number, number, number];
+  /** 按住蓄力、放開才射擊 */
+  windup: boolean;
+  /** 連續開火幾秒過熱、完全冷卻要幾秒、過熱後降到多少才能再開火 */
+  heat: { time: number; cool: number; resume: number } | null;
+}
+
+const comet: ShipSpec = {
+  recoil: GUN.recoil, interval: GUN.interval, dmg: GUN.dmg, r: GUN.r, speed: GUN.speed, spray: GUN.spread, pierce: 0,
+  life: 2.6, short: false, drag: SHIP.drag, bounce: SHIP.bounce, speedCap: SHIP.lightCap, maxRecoil: CAP.recoil,
+  scatterSlow: [1, 1.4, 1.6], cannonSlow: [1, 2.35, 2.8], cannonDmg: [1, 3, 5], windup: false, heat: null,
+};
+
+export const SHIPS: Record<ShipId, ShipSpec> = {
+  comet,
+  puck: {
+    ...comet, recoil: 175, interval: 0.31, dmg: 2.5, r: 8, speed: 980, spray: 0.01, drag: 0.12, bounce: 1,
+    speedCap: 600, maxRecoil: 420, cannonSlow: [1, 1.8, 2.1], cannonDmg: [1, 2.2, 3.4],
+  },
+  flare: {
+    ...comet, recoil: 37, interval: 0.05, dmg: 1.2, r: 9, speed: 860, spray: 0.16, pierce: 1, life: 0.5, short: true,
+    drag: 1.3, maxRecoil: 130, heat: { time: 2.4, cool: 1.3, resume: 0.35 },
+  },
+  hammer: {
+    ...comet, recoil: 350, interval: 0.62, dmg: 6, r: 11, speed: 1200, spray: 0, pierce: 2, drag: 1.1,
+    speedCap: 640, maxRecoil: 760, scatterSlow: [1, 1.12, 1.2], cannonSlow: [1, 1.35, 1.5], cannonDmg: [1, 1.8, 2.6], windup: true,
+  },
+};
+
+/** 真正有推力的時間比例：火舌要扣掉冷卻，重錘第一發要等蓄力。頭目的吸力上限依它打折。 */
+export function dutyOf(s: ShipSpec): number {
+  if (s.windup) return 0.5;
+  if (!s.heat) return 1;
+  const span = 1 - s.heat.resume;
+  return (span * s.heat.time) / (span * s.heat.time + span * s.heat.cool);
+}

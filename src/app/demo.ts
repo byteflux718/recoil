@@ -1,6 +1,7 @@
-import { GUN } from '../sim/config.ts';
 import { addEnemy } from '../sim/combat.ts';
 import type { Input, World } from '../sim/types.ts';
+import type { ShipId } from '../sim/ships.ts';
+import { thrust } from '../sim/upgrades.ts';
 import { createWorld } from '../sim/world.ts';
 
 export interface Rect {
@@ -14,8 +15,8 @@ export class Demo {
   private wait = 0.5;
   private stage: Rect;
 
-  constructor(w: number, h: number, stage: Rect) {
-    this.world = createWorld(1, w, h, true);
+  constructor(w: number, h: number, stage: Rect, ship: ShipId) {
+    this.world = createWorld(1, w, h, true, { ship });
     this.stage = stage;
     const p = this.world.player;
     p.x = p.px = stage.x + stage.w * 0.72;
@@ -55,17 +56,22 @@ export class Demo {
       e.vy = 0;
     }
     // 剩下的距離剛好夠煞車時就算到了
-    const brake = (p.vx * p.vx) / (2 * (GUN.recoil / GUN.interval));
+    const brake = (p.vx * p.vx) / (2 * thrust(w.gun));
     const arrived = dx * this.side < brake;
     if (arrived) {
       // 反向開槍煞車，停住後換邊
-      if (p.vx * this.side > 45) return { ...idle, aim: this.side > 0 ? 0 : Math.PI, fire: true };
+      if (p.vx * this.side > 45) return { ...idle, aim: this.side > 0 ? 0 : Math.PI, fire: this.trigger() };
       this.side *= -1;
       this.wait = 0.75;
       w.enemies = [];
       return idle;
     }
-    return { ...idle, fire: true };
+    return { ...idle, fire: this.trigger() };
+  }
+
+  /** 重錘蓄滿就放開 */
+  private trigger(): boolean {
+    return this.world.player.wind < 1;
   }
 
   /** 往目標的反方向瞄，並修正上下偏移 */

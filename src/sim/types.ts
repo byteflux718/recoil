@@ -1,5 +1,6 @@
 import type { EnemyKind, SpawnKind } from './config.ts';
 import type { Rng } from './rng.ts';
+import type { ShipId } from './ships.ts';
 import type { CardId, Loadout, Upgrades } from './upgrades.ts';
 
 /** px/py 是上一步的位置，給繪圖內插用。 */
@@ -15,6 +16,11 @@ export interface Player extends Body {
   /** 0 = 沒有蓄力；1 = 蓄滿 */
   charge: number;
   charging: boolean;
+  /** 重錘：主砲蓄了多少，0 到 1 */
+  wind: number;
+  /** 火舌：熱度 0 到 1，以及是否過熱中 */
+  heat: number;
+  hot: boolean;
   maxHp: number;
   /** 待在牆邊附近不走的秒數，太久會被轟炸 */
   campT: number;
@@ -102,7 +108,10 @@ export interface Input {
   heavy: boolean;
 }
 export type GameEvent =
-  | { type: 'shot'; x: number; y: number; aim: number }
+  /** power 是這一發推力相對彗星單發的倍率 */
+  | { type: 'shot'; x: number; y: number; aim: number; power: number }
+  | { type: 'windFull' }
+  | { type: 'overheat'; x: number; y: number }
   | { type: 'heavy'; x: number; y: number; aim: number; power: number; radius: number }
   | { type: 'heavyReady' }
   | { type: 'hit'; x: number; y: number; kind: EnemyKind; angle: number }
@@ -136,6 +145,9 @@ export interface World {
   w: number;
   h: number;
   rng: Rng;
+  ship: ShipId;
+  /** 每日挑戰：出怪由種子、波次和第幾批決定，不受玩家怎麼打影響。一般模式是 null */
+  plan: { seed: number; beat: number; boss: Rng } | null;
   t: number;
   over: boolean;
   /** 開始畫面的示範用：不出怪、不受傷 */

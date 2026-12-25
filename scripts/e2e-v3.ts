@@ -1,0 +1,391 @@
+// 第三版的瀏覽器測試：每日挑戰、分享、選船，以及正常速度的完整一局。由 e2e.ts 載入。
+import { readFileSync } from 'node:fs';
+import type { Page } from 'playwright';
+import { skilledBot } from '../src/sim/bots.ts';
+import { DAILY_ARENA, dayShip, parseDay } from '../src/sim/daily.ts';
+import type { World } from '../src/sim/types.ts';
+import { check, endWave, finish, open, phaseIs, shot, state } from './browser.ts';
+
+const part = process.argv[2]!;
+const PHONE = { hasTouch: true, isMobile: true, deviceScaleFactor: 2 };
+const PORTRAIT = { ...PHONE, viewport: { width: 390, height: 844 } };
+const LANDSCAPE = { ...PHONE, viewport: { width: 844, height: 390 } };
+const DESKTOP = { viewport: { width: 1440, height: 900 } };
+const saved = (p: Page) => p.evaluate(() => JSON.parse(localStorage.getItem('recoil.save') ?? 'null'));
+
+/** 目前畫面上的文字和按鈕：有沒有超出畫面、互相重疊，最小字級多大 */
+const layout = (p: Page) =>
+  p.evaluate(() => {
+    const root = document.getElementById(document.body.dataset.phase!)!;
+    const bad: string[] = [];
+    let min = 99;
+    const boxes: { b: DOMRect; t: string; n: HTMLElement }[] = [];
+    for (const n of root.querySelectorAll<HTMLElement>('*')) {
+      const own = [...n.childNodes].some((c) => c.nodeType === 3 && c.textContent!.trim());
+      const b = n.getBoundingClientRect();
+      if (!own || b.width === 0 || n.closest('svg')) continue;
+      const t = n.textContent!.trim().slice(0, 14);
+      min = Math.min(min, parseFloat(getComputedStyle(n).fontSize));
+      if (b.left < 0 || b.top < 0 || b.right > innerWidth + 0.5 || b.bottom > innerHeight + 0.5) bad.push(`超出 ${t}`);
+      if (n.scrollWidth > n.clientWidth + 2 && getComputedStyle(n).display !== 'inline') bad.push(`切到 ${t}`);
+      for (const o of boxes) {
+        if (Math.min(b.right, o.b.right) - Math.max(b.left, o.b.left) > 2 && Math.min(b.bottom, o.b.bottom) - Math.max(b.top, o.b.top) > 3
+          && !o.n.contains(n)) bad.push(`重疊 ${o.t} / ${t}`);
+      }
+      boxes.push({ b, t, n });
+    }
+    return { min, bad };
+  });
+async function look(p: Page, name: string): Promise<void> {
+  await p.waitForTimeout(350);
+  await shot(p, name);
+  const l = await layout(p);
+  check(`版面 ${name}`, l.bad.length === 0 && l.min >= 14, l);
+}
+/** 快速結束這一局：只剩一格血，等敵人撞上來 */
+async function die(p: Page): Promise<void> {
+  await p.evaluate(() => { const w = (window as any).__recoil.world; w.player.hp = 1; w.player.invuln = 0; });
+  await phaseIs(p, 'results');
+}
+const seedSave = (save: object) => `localStorage.getItem('recoil.save') ?? localStorage.setItem('recoil.save', ${JSON.stringify(JSON.stringify(save))})`;
+const ALL = { version: 1, wave: 6, bosses: 1, dailies: 3 };
+const withSave = (save: object) => new Function(seedSave(save)) as () => void;
+
+async function daily(): Promise<void> {
+  // 換日前 12 秒開始
+  const p = await open(DESKTOP, 'debug', undefined, '2026-12-27T15:59:48Z');
+  await p.click('#to-daily');
+  await look(p, 'daily-desktop');
+  check('顯示日期和倒數', (await p.textContent('#d-date')) === '2026-12-27' && (await p.textContent('#d-left'))!.includes('00:00:12'), await p.textContent('#d-left'));
+  await p.keyboard.press('Space');
+  await phaseIs(p, 'playing');
+  const w = await p.evaluate(() => { const x = (window as any).__recoil.world; return { ship: x.ship, w: x.w, h: x.h }; });
+  check('固定場地和當天的船', w.w === DAILY_ARENA.w && w.h === DAILY_ARENA.h && w.ship === dayShip(parseDay('2026-12-27')!), w);
+  await p.waitForTimeout(500);
+  const s0 = await state(p);
+  await p.mouse.move(s0.ship.x + 300, s0.ship.y);
+  await p.mouse.down();
+  await p.waitForTimeout(900);
+  await p.mouse.up();
+  await p.waitForTimeout(1500);
+  await shot(p, 'daily-desktop-play');
+  // 局中跨過換日
+  await p.clock.setFixedTime(new Date('2026-12-27T16:00:30Z'));
+  await die(p);
+  let s = await saved(p);
+  check('跨過換日，成績算在開始那天', s.days['2026-12-27']?.tries === 1 && !s.days['2026-12-28'] && s.streak === 1 && s.dailies === 1, s);
+  check('每日成績不影響一般模式最高分', (await p.evaluate(() => localStorage.getItem('recoil.best'))) === null);
+  await look(p, 'daily-desktop-results');
+  await p.waitForTimeout(400);
+  await p.keyboard.press('Space');
+  check('換日後再來一局會先提示新的一天', (await state(p)).phase === 'daily' && (await p.textContent('#d-date')) === '2026-12-28');
+  await p.waitForTimeout(400);
+  await p.keyboard.press('Space');
+  await phaseIs(p, 'playing');
+  await die(p);
+  s = await saved(p);
+  check('連續兩天', s.streak === 2 && s.days['2026-12-28'].tries === 1, s.streak);
+  await p.click('#results .to-title');
+  check('回主選單', (await state(p)).phase === 'title');
+  // 開著每日畫面時換日
+  await p.click('#to-daily');
+  await p.clock.setFixedTime(new Date('2026-12-28T16:00:01Z'));
+  await p.waitForFunction(() => document.getElementById('d-date')!.textContent === '2026-12-29');
+  check('停在每日畫面時換日會自動換成新的', (await p.textContent('#d-note'))!.includes('換日'));
+  await p.close();
+
+  // 連結
+  const now = '2027-01-10T04:00:00Z';
+  const old = await open(PORTRAIT, 'debug&daily=2027-01-05', undefined, now);
+  await look(old, 'daily-portrait-expired');
+  check('過期連結打開那天並清楚標示', (await old.textContent('#d-date')) === '2027-01-05' && (await old.textContent('#d-note'))!.includes('不算進連續天數'));
+  await old.tap('#d-start');
+  await phaseIs(old, 'playing');
+  const flip = await old.evaluate(() => { const g = (window as any).__recoil; return { flip: g.renderer.flip, scale: g.renderer.scale, w: g.world.w, ship: g.world.ship }; });
+  check('直向時同一個場地轉置顯示', flip.flip && flip.w === DAILY_ARENA.w && flip.ship === dayShip(parseDay('2027-01-05')!), flip);
+  await old.waitForTimeout(2200);
+  const cdp = await old.context().newCDPSession(old);
+  const touch = (type: string, x: number, y: number) => cdp.send('Input.dispatchTouchEvent', { type: type as 'touchStart', touchPoints: [{ x, y, id: 1 }] });
+  await touch('touchStart', 150, 700);
+  await touch('touchMove', 150, 640);
+  await old.waitForTimeout(800);
+  const a = await state(old);
+  await touch('touchEnd', 150, 640);
+  await old.waitForTimeout(250);
+  const b = await state(old);
+  check('轉置後往上拖曳，船在螢幕上往下飛', b.ship.y > a.ship.y + 5 && Math.abs(b.ship.x - a.ship.x) < 40, { a: a.ship, b: b.ship });
+  await old.waitForTimeout(2500);
+  await shot(old, 'daily-portrait-play');
+  await die(old);
+  s = await saved(old);
+  check('過期的有記錄但不算連續天數', s.days['2027-01-05'].tries === 1 && s.streak === 0 && s.dailies === 0, s);
+  await look(old, 'daily-portrait-results');
+  await old.tap('#again');
+  check('過期的再來一局仍是那天', (await state(old)).phase === 'playing');
+  await old.close();
+
+  for (const [bad, note] of [['2027-02-30', '無效'], ['%3Cimg%20src%3Dx%3E', '無效'], ['%E0%A4%A', '無效'], ['', '無效'], ['2030-01-01', '還沒到']] as const) {
+    const q = await open(LANDSCAPE, `debug&daily=${bad}`, undefined, now);
+    check(`亂填日期「${bad}」改開今天並說明`, (await q.textContent('#d-date')) === '2027-01-10' && (await q.textContent('#d-note'))!.includes(note));
+    if (bad === '2027-02-30') {
+      await look(q, 'daily-landscape');
+      await q.evaluate(() => (location.hash = 'debug&daily=2027-01-09'));
+      await q.waitForFunction(() => document.getElementById('d-date')!.textContent === '2027-01-09');
+      await look(q, 'daily-landscape-expired');
+      await q.tap('#d-today');
+      check('可以改玩今天的', (await q.textContent('#d-date')) === '2027-01-10');
+      await q.tap('#d-start');
+      await phaseIs(q, 'playing');
+      await q.waitForTimeout(3000);
+      await shot(q, 'daily-landscape-play');
+      await die(q);
+      await look(q, 'daily-landscape-results');
+    }
+    await q.close();
+  }
+}
+
+/** 給結算畫面一組看得出效果的成績 */
+async function rich(p: Page): Promise<void> {
+  await p.evaluate(() => {
+    const w = (window as any).__recoil.world;
+    w.score = 128450; w.maxCombo = 87; w.wave = 7; w.bossesDown = 1;
+    Object.assign(w.upgrades, { scatter: 2, ricochet: 1, tail: 1, ram: 2, trail: 1, mine: 1, cannon: 2, hull: 1 });
+  });
+  await die(p);
+}
+
+async function share(): Promise<void> {
+  const now = '2027-01-10T04:00:00Z';
+  // 沒有系統分享：下載加複製
+  const d = await open({ ...DESKTOP, permissions: ['clipboard-read', 'clipboard-write'] }, 'debug&daily=2027-01-10', undefined, now);
+  await d.click('#d-start');
+  await phaseIs(d, 'playing');
+  await rich(d);
+  await look(d, 'desktop-results-v3');
+  await d.click('#to-share');
+  await look(d, 'share-desktop');
+  check('不支援系統分享時不顯示分享鈕', !(await d.isVisible('#s-share')));
+  const [file] = await Promise.all([d.waitForEvent('download'), d.click('#s-save')]);
+  await file.saveAs('artifacts/scorecard-daily.png');
+  const png = readFileSync('artifacts/scorecard-daily.png');
+  check('下載到 1080×1080 的 PNG', png.toString('latin1', 1, 4) === 'PNG' && png.readUInt32BE(16) === 1080 && png.readUInt32BE(20) === 1080, { 名稱: file.suggestedFilename(), KB: Math.round(png.length / 1024) });
+  await d.waitForFunction(() => document.getElementById('s-status')!.textContent !== '');
+  const clip = await d.evaluate(() => navigator.clipboard.readText());
+  check('文字已複製，含分數和當天連結', clip.includes('128,') && clip.includes('https://byteflux718.github.io/recoil/#daily=2027-01-10'), { clip, 狀態: await d.textContent('#s-status') });
+  await d.keyboard.press('Escape');
+  check('Esc 回到結算', (await state(d)).phase === 'results');
+  await d.close();
+
+  // 完全不能複製時把文字顯示出來
+  const n = await open(PORTRAIT, 'debug', () => {
+    Object.defineProperty(navigator, 'clipboard', { value: undefined });
+    Object.defineProperty(navigator, 'share', { value: undefined });
+    document.execCommand = () => false;
+  });
+  await n.tap('#start');
+  await rich(n);
+  await n.tap('#to-share');
+  await Promise.all([n.waitForEvent('download'), n.tap('#s-save')]);
+  await n.waitForTimeout(100);
+  check('不能複製時顯示文字讓人自己複製', (await n.isVisible('#s-text')) && (await n.textContent('#s-status'))!.includes('自己複製'));
+  await look(n, 'share-portrait-nocopy');
+  await n.close();
+
+  // 系統分享：成功、取消、出錯
+  const m = await open(PORTRAIT, 'debug', () => {
+    const g = window as any;
+    g.calls = [];
+    g.mode = 'ok';
+    navigator.canShare = (x) => (x?.files?.length ?? 0) > 0;
+    navigator.share = async (x) => {
+      g.calls.push({ text: x!.text, name: x!.files![0]!.name, type: x!.files![0]!.type, size: x!.files![0]!.size, active: navigator.userActivation.isActive });
+      if (g.mode === 'cancel') throw new DOMException('no', 'AbortError');
+      if (g.mode === 'fail') throw new DOMException('no', 'NotAllowedError');
+    };
+  });
+  await m.tap('#start');
+  await rich(m);
+  await look(m, 'portrait-results-v3');
+  await m.tap('#to-share');
+  await look(m, 'share-portrait');
+  await m.tap('#s-share');
+  await m.waitForTimeout(100);
+  const c = (await m.evaluate(() => (window as any).calls))[0];
+  check('系統分享帶圖片和文字', c.type === 'image/png' && c.size > 20000 && c.active && c.text.includes('128,') && c.text.endsWith('https://byteflux718.github.io/recoil/'), c);
+  check('分享成功有回饋', (await m.textContent('#s-status')) === '已分享');
+  await m.evaluate(() => { (window as any).mode = 'cancel'; document.getElementById('s-status')!.textContent = ''; });
+  await m.tap('#s-share');
+  await m.waitForTimeout(100);
+  check('取消分享不當成錯誤，也不會下載', (await m.textContent('#s-status')) === '' && (await state(m)).phase === 'share');
+  await m.evaluate(() => ((window as any).mode = 'fail'));
+  await Promise.all([m.waitForEvent('download'), m.tap('#s-share')]);
+  check('分享出錯時退回下載', true);
+  const src = await m.getAttribute('#s-img', 'src');
+  (await import('node:fs')).writeFileSync('artifacts/scorecard-normal.png', Buffer.from(src!.split(',')[1]!, 'base64'));
+  await m.setViewportSize({ width: 844, height: 390 });
+  await look(m, 'share-landscape');
+  await m.tap('#s-back');
+  await look(m, 'landscape-results-v3');
+  // 聊天軟體縮圖大小
+  await m.setViewportSize({ width: 390, height: 844 });
+  await m.setContent(`<body style="margin:0;background:#8cabd9;padding:20px"><img src="${src}" width="180"><br><br><img src="${src}" width="260">`);
+  await shot(m, 'scorecard-thumb');
+}
+
+async function ships(): Promise<void> {
+  const p = await open(DESKTOP);
+  await look(p, 'desktop-title');
+  await p.click('#to-ships');
+  await look(p, 'ships-desktop-locked');
+  await p.click('[data-ship="puck"]', { force: true });
+  await p.keyboard.press('3');
+  check('未解鎖的點了、按鍵都不能選', (await state(p)).phase === 'ships');
+  check('看得到解鎖條件', (await p.textContent('#ship-list'))!.includes('到達第 3 波') && (await p.textContent('#ship-list'))!.includes('0 / 3'));
+  await p.keyboard.press('Escape');
+  await p.keyboard.press('Space');
+  await phaseIs(p, 'playing');
+  // 走到第 3 波解鎖（讓每一波馬上結束）
+  for (let i = 0; i < 2; i++) {
+    await endWave(p);
+    await phaseIs(p, 'picking');
+    await p.waitForTimeout(350);
+    await p.keyboard.press('1');
+  }
+  await p.waitForFunction(() => document.getElementById('banner')!.textContent!.includes('解鎖新飛船：冰壺'));
+  await p.waitForTimeout(400);
+  await shot(p, 'unlock-banner');
+  await die(p);
+  await look(p, 'unlock-results');
+  await p.click('#r-unlock');
+  await look(p, 'ships-desktop');
+  await p.keyboard.press('2');
+  check('鍵盤選船後回主選單', (await state(p)).phase === 'title' && (await saved(p)).ship === 'puck');
+  await p.reload();
+  await p.keyboard.press('Enter');
+  await phaseIs(p, 'playing');
+  check('重新載入後記得選過的船', (await p.evaluate(() => (window as any).__recoil.world.ship)) === 'puck');
+  await p.close();
+
+  const m = await open(PORTRAIT, 'debug&seed=7', withSave(ALL));
+  await look(m, 'portrait-title');
+  await m.tap('#to-ships');
+  await look(m, 'ships-portrait');
+  await m.setViewportSize({ width: 844, height: 390 });
+  await look(m, 'ships-landscape');
+  await m.tap('[data-ship="hammer"]');
+  await look(m, 'landscape-title');
+  await m.setViewportSize({ width: 390, height: 844 });
+  await m.tap('#start');
+  const cdp = await m.context().newCDPSession(m);
+  const touch = (type: string, x: number, y: number) => cdp.send('Input.dispatchTouchEvent', { type: type as 'touchStart', touchPoints: [{ x, y, id: 1 }] });
+  await m.waitForTimeout(500);
+  await touch('touchStart', 120, 640);
+  await touch('touchMove', 170, 640);
+  await m.waitForTimeout(900);
+  const a = await m.evaluate(() => { const w = (window as any).__recoil.world; return { wind: w.player.wind, shots: w.shots.length }; });
+  await shot(m, 'hammer-wind');
+  await touch('touchEnd', 170, 640);
+  await m.waitForTimeout(120);
+  const b = await state(m);
+  check('觸控重錘：按住蓄滿、放開射擊並往反方向飛', a.wind === 1 && a.shots === 0 && b.vx < -200, { ...a, vx: Math.round(b.vx) });
+  await m.close();
+
+  // 火舌：滑鼠連噴到過熱
+  const f = await open({ viewport: { width: 1280, height: 720 } }, 'debug&seed=7', withSave({ ...ALL, ship: 'flare' }));
+  await f.click('#start');
+  await f.mouse.move(1000, 300);
+  await f.mouse.down();
+  await f.waitForTimeout(1600);
+  await shot(f, 'flare-play');
+  await f.waitForFunction(() => (window as any).__recoil.world.player.hot, null, { timeout: 8000 });
+  await f.waitForTimeout(150);
+  await shot(f, 'flare-hot');
+  check('火舌噴太久會過熱', true);
+  await f.close();
+
+  // 壞掉的存檔
+  for (const text of ['{oops', '{"version":99,"wave":"x","ship":"nope","days":5}']) {
+    const q = await open({ viewport: { width: 1280, height: 720 } }, 'debug', new Function(`localStorage.setItem('recoil.save', ${JSON.stringify(text)}); localStorage.setItem('recoil.best', '4321')`) as () => void);
+    check('存檔壞掉仍保留最高分', (await q.textContent('#title-best'))!.includes('4,321'));
+    await q.click('#start');
+    await phaseIs(q, 'playing');
+    await die(q);
+    check('存檔壞掉仍能玩完一局', (await saved(q)).version === 1);
+    await q.close();
+  }
+}
+
+/** 正常速度、不改任何數值，自動玩家用真的滑鼠或觸控從開局打到打倒頭目或死亡 */
+async function full(touchMode: boolean): Promise<void> {
+  const p = await open(touchMode ? PORTRAIT : { viewport: { width: 1280, height: 720 } }, touchMode ? 'debug&daily=2026-12-25' : 'debug&seed=7');
+  await (touchMode ? p.tap('#d-start') : p.click('#start'));
+  await phaseIs(p, 'playing');
+  const cdp = await p.context().newCDPSession(p);
+  const o = { x: 195, y: 700 };
+  type Pt = { x: number; y: number; id: number };
+  const touch = (type: string, touchPoints: Pt[]) => cdp.send('Input.dispatchTouchEvent', { type: type as 'touchStart', touchPoints });
+  const bot = skilledBot(11, 0, 0.05);
+  let down = false;
+  let steps = 0;
+  const t0 = Date.now();
+  const read = () => p.evaluate(() => {
+    const g = (window as any).__recoil;
+    const { rng, cardRng, plan, events, ...w } = g.world;
+    return { phase: g.phase as string, w, flip: g.renderer.flip as boolean };
+  });
+  let s = await read();
+  while (Date.now() - t0 < 420000) {
+    s = await read();
+    if (s.phase === 'results' || s.w.bossesDown > 0) break;
+    if (s.phase === 'picking') {
+      await p.waitForTimeout(700);
+      await (touchMode ? p.tap('.card') : p.keyboard.press('1'));
+      down = false;
+      await p.waitForTimeout(60);
+      continue;
+    }
+    if (s.phase !== 'playing') {
+      await p.waitForTimeout(50);
+      continue;
+    }
+    const i = bot(s.w as unknown as World);
+    const aim = s.flip ? Math.PI / 2 - i.aim : i.aim;
+    steps++;
+    if (touchMode) {
+      const at = { x: o.x + Math.cos(aim) * 50, y: o.y + Math.sin(aim) * 50, id: 1 };
+      if (i.fire && !down) await touch('touchStart', [{ ...o, id: 1 }]);
+      if (i.fire) await touch('touchMove', [at]);
+      else if (down) await touch('touchEnd', [at]);
+      if (i.heavy && i.fire) {
+        await touch('touchStart', [at, { x: 330, y: 500, id: 2 }]);
+        await touch('touchEnd', [{ x: 330, y: 500, id: 2 }]);
+      }
+    } else {
+      const ship = (await state(p)).ship;
+      const r = Math.min(...[
+        Math.cos(aim) > 0 ? (1275 - ship.x) / Math.cos(aim) : (5 - ship.x) / Math.cos(aim),
+        Math.sin(aim) > 0 ? (715 - ship.y) / Math.sin(aim) : (5 - ship.y) / Math.sin(aim), 220,
+      ].filter((v) => v > 0));
+      await p.mouse.move(ship.x + Math.cos(aim) * Math.max(10, r), ship.y + Math.sin(aim) * Math.max(10, r));
+      if (i.fire !== down) await (i.fire ? p.mouse.down() : p.mouse.up());
+      if (i.heavy) {
+        await p.mouse.down({ button: 'right' });
+        await p.mouse.up({ button: 'right' });
+      }
+    }
+    down = i.fire;
+  }
+  const name = touchMode ? 'full-daily' : 'full-normal';
+  await shot(p, name);
+  const { w } = s;
+  check('正常速度打到有結果（打倒頭目或死亡）', w.bossesDown > 0 || w.over, {
+    結果: w.bossesDown > 0 ? '打倒頭目' : '死亡', 船: w.ship, 遊戲秒數: Math.round(w.t), 實際秒數: Math.round((Date.now() - t0) / 1000), 波: w.wave, 分數: w.score, 剩餘血量: w.player.hp, 強化: w.picked, 決策次數: steps,
+  });
+}
+
+if (part === 'daily') await daily();
+else if (part === 'share') await share();
+else if (part === 'ships') await ships();
+else await full(part === 'full-daily');
+await finish();

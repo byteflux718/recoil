@@ -1,0 +1,18 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`每日挑戰的日期 > 日期固定換成同一個種子和船，相鄰兩天不同船，四艘都會輪到 1`] = `
+[
+  [
+    1968654993,
+    "puck",
+  ],
+  [
+    1918322136,
+    "hammer",
+  ],
+  [
+    1935099755,
+    "flare",
+  ],
+]
+`;

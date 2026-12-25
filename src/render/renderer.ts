@@ -1,7 +1,8 @@
-import { HEAVY, SHIP, SPAWN, SPLITTER, GUNNER, BOSS } from '../sim/config.ts';
+import { HEAVY, SPAWN, SPLITTER, GUNNER, BOSS } from '../sim/config.ts';
 import { clamp, lerp } from '../sim/rules.ts';
 import type { Enemy, World } from '../sim/types.ts';
 import type { Effects } from './effects.ts';
+import { drawHull } from './hulls.ts';
 import { COLOR, ENEMY_COLOR } from './palette.ts';
 
 const TAU = Math.PI * 2;
@@ -33,6 +34,10 @@ export class Renderer {
   offY = 0;
   worldW = 1;
   worldH = 1;
+  /** 每日挑戰的固定場地；null 時場地大小跟著視窗 */
+  arena: { w: number; h: number } | null = null;
+  /** 直向螢幕顯示橫向的固定場地：畫面的 x、y 對調，遊戲規則完全不變 */
+  flip = false;
 
   private canvas: HTMLCanvasElement;
 
@@ -50,6 +55,18 @@ export class Renderer {
     this.canvas.height = Math.round(cssH * this.dpr);
     const w = Math.max(80, cssW - inset.left - inset.right - MARGIN * 2);
     const h = Math.max(80, cssH - inset.top - inset.bottom - MARGIN * 2);
+    if (this.arena) {
+      const { w: aw, h: ah } = this.arena;
+      this.flip = h > w;
+      const [sw, sh] = this.flip ? [ah, aw] : [aw, ah];
+      this.scale = Math.min(w / sw, h / sh);
+      this.offX = inset.left + MARGIN + (w - sw * this.scale) / 2;
+      this.offY = inset.top + MARGIN + (h - sh * this.scale) / 2;
+      this.worldW = aw;
+      this.worldH = ah;
+      return;
+    }
+    this.flip = false;
     this.scale = Math.max(0.72, Math.sqrt((w * h) / 920000));
     // 極小的視窗仍保留最低限度的場地
     this.scale = Math.min(this.scale, Math.min(w, h) / 380);
@@ -60,11 +77,19 @@ export class Renderer {
   }
 
   toWorld(x: number, y: number): { x: number; y: number } {
-    return { x: (x - this.offX) / this.scale, y: (y - this.offY) / this.scale };
+    const a = (x - this.offX) / this.scale;
+    const b = (y - this.offY) / this.scale;
+    return this.flip ? { x: b, y: a } : { x: a, y: b };
   }
 
   toScreen(x: number, y: number): { x: number; y: number } {
-    return { x: x * this.scale + this.offX, y: y * this.scale + this.offY };
+    const [a, b] = this.flip ? [y, x] : [x, y];
+    return { x: a * this.scale + this.offX, y: b * this.scale + this.offY };
+  }
+
+  /** 螢幕上的角度換成場地裡的角度 */
+  toWorldAngle(a: number): number {
+    return this.flip ? Math.PI / 2 - a : a;
   }
 
   private glow(color: string, x: number, y: number, r: number, alpha: number): void {
@@ -98,7 +123,8 @@ export class Renderer {
     const s = fx.shake * fx.shake * 20;
     const sx = Math.sin(o.time * 71) * s + fx.kickX;
     const sy = Math.cos(o.time * 83) * s + fx.kickY;
-    ctx.setTransform(k, 0, 0, k, this.offX * this.dpr + sx * k, this.offY * this.dpr + sy * k);
+    if (this.flip) ctx.setTransform(0, k, k, 0, this.offX * this.dpr + sy * k, this.offY * this.dpr + sx * k);
+    else ctx.setTransform(k, 0, 0, k, this.offX * this.dpr + sx * k, this.offY * this.dpr + sy * k);
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
 
@@ -586,6 +612,7 @@ export class Renderer {
         ctx.globalAlpha = 1;
         this.glow('#ffffff', x + Math.cos(p.aim) * 22, y + Math.sin(p.aim) * 22, 10 + p.charge * 22, 0.9);
       }
+      this.drawGauge(world, x, y, o);
     }
 
     const blink = p.invuln > 0 && !fx.reduced && Math.floor(o.time * 16) % 2 === 0;
@@ -613,27 +640,51 @@ export class Renderer {
     ctx.globalAlpha = blink ? 0.45 : 1;
     // 槍管會被每一發往後推
     ctx.translate(-fx.muzzle * (2.5 + fx.muzzlePower * 6), 0);
-    ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 6;
-    ctx.beginPath();
-    ctx.moveTo(4, 0);
-    ctx.lineTo(19, 0);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(12, 0);
-    ctx.lineTo(-8, -SHIP.r - 1);
-    ctx.lineTo(-13, -6);
-    ctx.lineTo(-7, 0);
-    ctx.lineTo(-13, 6);
-    ctx.lineTo(-8, SHIP.r + 1);
-    ctx.closePath();
     // 全場只有自己是實心的，混亂時一眼就找得到
-    ctx.fillStyle = COLOR.ship;
-    ctx.fill();
-    ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 2.5;
-    ctx.stroke();
+    drawHull(ctx, world.ship, COLOR.ship, '#ffffff');
     ctx.restore();
+  }
+
+  /** 重錘的蓄力、火舌的熱度，畫在船旁邊，不用移開視線 */
+  private drawGauge(world: World, x: number, y: number, o: FrameOptions): void {
+    const { ctx } = this;
+    const p = world.player;
+    if (p.wind > 0 && !p.charging) {
+      const full = p.wind >= 1;
+      const c = Math.cos(p.aim);
+      const s = Math.sin(p.aim);
+      this.glow('#ffffff', x + c * 28, y + s * 28, 8 + p.wind * 20, 0.9);
+      // 瞄準線越長代表力道越大，蓄滿時變粗
+      ctx.strokeStyle = '#ffffff';
+      ctx.globalAlpha = full ? 0.95 : 0.55;
+      ctx.lineWidth = full ? 5 : 3;
+      ctx.beginPath();
+      ctx.moveTo(x + c * 34, y + s * 34);
+      ctx.lineTo(x + c * (34 + 56 * p.wind), y + s * (34 + 56 * p.wind));
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+    if (p.heat > 0.02) {
+      const { heat } = world.gun;
+      ctx.lineWidth = 5;
+      ctx.strokeStyle = '#2a3866';
+      ctx.beginPath();
+      ctx.arc(x, y, 36, 0, TAU);
+      ctx.stroke();
+      ctx.strokeStyle = p.hot ? (Math.sin(o.time * 24) > 0 ? '#ffffff' : '#8fa3d1') : p.heat > 0.75 ? '#ffffff' : COLOR.flame;
+      ctx.beginPath();
+      ctx.arc(x, y, 36, -Math.PI / 2, -Math.PI / 2 + TAU * p.heat);
+      ctx.stroke();
+      if (p.hot && heat) {
+        // 退到這條刻度就能再噴
+        const a = -Math.PI / 2 + TAU * heat.resume;
+        ctx.strokeStyle = COLOR.shard;
+        ctx.beginPath();
+        ctx.moveTo(x + Math.cos(a) * 30, y + Math.sin(a) * 30);
+        ctx.lineTo(x + Math.cos(a) * 43, y + Math.sin(a) * 43);
+        ctx.stroke();
+      }
+    }
   }
 
   private drawRings(fx: Effects): void {
@@ -658,7 +709,14 @@ export class Renderer {
       ctx.globalAlpha = clamp(p.life * 2.6, 0, 0.9);
       ctx.fillStyle = p.color;
       ctx.font = `700 ${p.size}px system-ui, sans-serif`;
-      ctx.fillText(p.text, p.x, p.y);
+      if (this.flip) {
+        // 座標對調會讓文字鏡射，這裡再對調一次轉正
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.transform(0, 1, 1, 0, 0, 0);
+        ctx.fillText(p.text, 0, 0);
+        ctx.restore();
+      } else ctx.fillText(p.text, p.x, p.y);
     }
     ctx.globalAlpha = 1;
   }

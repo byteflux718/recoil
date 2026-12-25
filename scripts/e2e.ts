@@ -1,74 +1,10 @@
-// 用真的瀏覽器玩打包後的單一檔案（用真實滑鼠和觸控輸入，狀態從 #debug 讀）。用法：npm run e2e -- <desktop|mobile|boss|perf>，截圖存到 artifacts/。
-import { mkdirSync } from 'node:fs';
-import { resolve } from 'node:path';
-import { chromium, type BrowserContextOptions, type Page } from 'playwright';
+// 用真的瀏覽器玩打包後的單一檔案（用真實滑鼠和觸控輸入，狀態從 #debug 讀）。
+// 用法：npm run e2e -- <desktop|mobile|boss|perf|daily|share|ships|full|full-daily>，截圖存到 artifacts/。
+import { cardLayout, check, endWave, finish, open, phaseIs, shot, state } from './browser.ts';
 
 const part = process.argv[2] ?? 'desktop';
-const FILE = `file://${resolve('dist/index.html')}`;
-const OUT = 'artifacts';
-mkdirSync(OUT, { recursive: true });
-
-let failed = 0;
-const check = (name: string, ok: boolean, info: unknown = '') => {
-  if (!ok) failed++;
-  console.log(`${ok ? '通過' : '失敗'}  ${name}  ${info === '' ? '' : JSON.stringify(info)}`);
-};
-
-const browser = await chromium.launch();
-const problems: string[] = [];
-async function open(opts: BrowserContextOptions, hash = 'debug&seed=7', init?: () => void): Promise<Page> {
-  const ctx = await browser.newContext({ locale: 'zh-TW', ...opts });
-  if (init) await ctx.addInitScript(init);
-  const page = await ctx.newPage();
-  page.on('pageerror', (e) => problems.push(`pageerror ${e.message}`));
-  page.on('console', (m) => ['error', 'warning'].includes(m.type()) && problems.push(`${m.type()} ${m.text()}`));
-  page.on('request', (r) => {
-    if (!r.url().startsWith('file://') && !r.url().startsWith('data:')) problems.push(`request ${r.url()}`);
-  });
-  await page.goto(`${FILE}#${hash}`);
-  return page;
-}
-
-const state = (p: Page) =>
-  p.evaluate(() => {
-    const g = (window as any).__recoil;
-    const { world: w, renderer: r, phase } = g;
-    const pl = w.player;
-    let near: any = null;
-    for (const e of w.enemies) {
-      const d = Math.hypot(e.x - pl.x, e.y - pl.y);
-      if (!near || d < near.d) near = { d, ...r.toScreen(e.x, e.y), angle: Math.atan2(e.y - pl.y, e.x - pl.x) };
-    }
-    return {
-      phase, t: w.t, score: w.score, kills: w.kills, hp: pl.hp, vx: pl.vx, vy: pl.vy, heavyCd: pl.heavyCd,
-      ship: r.toScreen(pl.x, pl.y), near, wave: w.wave, picked: w.picked, offer: w.offer, bossesDown: w.bossesDown,
-      boss: w.boss && { ...r.toScreen(w.boss.x, w.boss.y), hp: w.boss.hp, mode: w.boss.boss.mode, rage: w.boss.boss.rage }, enemies: w.enemies.length, w: w.w, h: w.h,
-      inside: pl.x >= 0 && pl.y >= 0 && pl.x <= w.w && pl.y <= w.h,
-    };
-  });
-const phaseIs = (p: Page, phase: string, timeout = 60000) =>
-  p.waitForFunction((x) => (window as any).__recoil.phase === x, phase, { timeout });
-/** 這一波馬上結束，不用等 */
-const endWave = (p: Page) => p.evaluate(() => { const w = (window as any).__recoil.world; w.player.invuln = 5; w.waveT = 0; });
-/** 卡片文字有沒有超出卡片或畫面，最小字級多大 */
-const cardLayout = (p: Page) =>
-  p.evaluate(() => {
-    let min = 99;
-    let ok = true;
-    for (const c of document.querySelectorAll('.card')) {
-      const b = c.getBoundingClientRect();
-      if (b.left < 0 || b.top < 0 || b.right > innerWidth || b.bottom > innerHeight) ok = false;
-      for (const t of c.querySelectorAll('b,.gain,.cost')) {
-        const q = t.getBoundingClientRect();
-        if (q.left < b.left || q.right > b.right || q.bottom > b.bottom || t.scrollWidth > t.clientWidth + 1) ok = false;
-        min = Math.min(min, parseFloat(getComputedStyle(t).fontSize));
-      }
-    }
-    return { ok, min };
-  });
-const shot = (p: Page, name: string) => p.screenshot({ path: `${OUT}/${name}.png` });
-
-if (part === 'desktop') {
+if (['daily', 'share', 'ships', 'full', 'full-daily'].includes(part)) await import('./e2e-v3.ts');
+else if (part === 'desktop') {
   const p = await open({ viewport: { width: 1440, height: 900 } });
   await p.waitForTimeout(1500);
   await shot(p, 'desktop-title');
@@ -344,18 +280,21 @@ if (part === 'desktop') {
     const at = { x: 0, y: 0, aim: 0, angle: 0, power: 1, radius: 1, nx: 1, ny: 0, speed: 600, hp: 1 };
     const kill = { ...at, type: 'kill', kind: 'splitter', combo: 12, mult: 4, score: 1, heavy: true };
     const sets: Record<string, object[]> = {
-      連射: [{ ...at, type: 'shot' }], 擊殺: [kill], 重擊: [{ ...at, type: 'heavy' }], 死亡: [{ ...at, type: 'death' }], 頭目登場: [{ ...at, type: 'bossIntro' }], 擊破: [{ ...at, type: 'bossDown' }], 爆炸: [{ ...at, type: 'blast' }], 出卡: [{ ...at, type: 'waveClear' }],
+      連射: [{ ...at, type: 'shot' }], 重錘: [{ ...at, type: 'shot', power: 5.3 }], 火舌: [{ ...at, type: 'shot', power: 0.56 }], 過熱: [{ ...at, type: 'overheat' }], 蓄滿: [{ ...at, type: 'windFull' }], 擊殺: [kill], 重擊: [{ ...at, type: 'heavy' }], 死亡: [{ ...at, type: 'death' }], 頭目登場: [{ ...at, type: 'bossIntro' }], 擊破: [{ ...at, type: 'bossDown' }], 爆炸: [{ ...at, type: 'blast' }], 出卡: [{ ...at, type: 'waveClear' }],
       全部同時: ['shot', 'heavy', 'hurt', 'death', 'dash', 'enemyShot', 'wall', 'blast', 'bossRing'].map((type) => ({ ...at, type })).concat(kill as any),
     };
     const out: Record<string, number> = {};
-    for (const [name, ev] of Object.entries(sets)) {
+    // 雜訊取樣是隨機的，最吵的情況多算幾次取最大
+    const all = Object.entries(sets);
+    for (let i = 0; i < 24; i++) all.push(['全部同時', sets.全部同時!]);
+    for (const [name, ev] of all) {
       const ctx = new OfflineAudioContext(1, 44100 * 2, 44100);
       const s = new Sound(false);
       s.attach(ctx);
       // 讓壓縮器先穩定下來再發聲，和實際遊玩一致
       void ctx.suspend(0.5).then(() => { s.consume(ev); return ctx.resume(); });
       const d = (await ctx.startRendering()).getChannelData(0);
-      out[name] = +d.reduce((m, v) => Math.max(m, Math.abs(v)), 0).toFixed(2);
+      out[name] = Math.max(out[name] ?? 0, +d.reduce((m, v) => Math.max(m, Math.abs(v)), 0).toFixed(2));
     }
     return out;
   });
@@ -424,6 +363,4 @@ if (part === 'desktop') {
     await p.close();
   }
 }
-check('console 沒有錯誤，也沒有網路請求', problems.length === 0, problems.slice(0, 5));
-await browser.close();
-process.exit(failed ? 1 : 0);
+await finish();

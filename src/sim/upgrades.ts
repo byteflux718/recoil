@@ -1,5 +1,6 @@
-import { CAP, GUN, HEAVY, SHARD, SHIP } from './config.ts';
+import { CAP, HEAVY, SHARD, SHIP } from './config.ts';
 import type { Rng } from './rng.ts';
+import { dutyOf, SHIPS, type ShipId } from './ships.ts';
 
 /** 每種強化最多能疊幾級 */
 export const MAX_LEVEL = {
@@ -38,30 +39,42 @@ export interface Loadout {
   flameDmg: number;
   mineDmg: number;
   mineR: number;
-  /** 沒開火時的阻力 */
+  /** 沒開火時的阻力；重錘是蓄滿後繼續按住時 */
   coastDrag: number;
+  drag: number;
+  bounce: number;
+  speed: number;
+  spray: number;
+  /** 自己的反彈彈打到自己時的總推力 */
+  selfPush: number;
+  windup: boolean;
+  heat: { time: number; cool: number; resume: number } | null;
+  duty: number;
   seekers: number;
   magnet: number;
   maxHp: number;
 }
 
-export function loadout(u: Upgrades): Loadout {
+export function loadout(u: Upgrades, ship: ShipId = 'comet'): Loadout {
+  const s = SHIPS[ship];
   const at = <T>(level: number, values: readonly T[]): T => values[Math.min(level, values.length - 1)]!;
   const recoil =
-    GUN.recoil * at(u.scatter, [1, 1.7, 2.2]) * at(u.cannon, [1, 2.1, 2.7]) * at(u.hull, [1, 0.88, 0.78]);
+    s.recoil * at(u.scatter, [1, 1.7, 2.2]) * at(u.cannon, [1, 2.1, 2.7]) * at(u.hull, [1, 0.88, 0.78]);
   return {
     pellets: Math.min(CAP.pellets, 1 + 2 * u.scatter),
     spread: at(u.scatter, [0, 0.17, 0.15]),
-    interval: GUN.interval * at(u.scatter, [1, 1.4, 1.6]) * at(u.cannon, [1, 2.35, 2.8]),
-    recoil: Math.min(CAP.recoil, recoil) * (u.tail ? 0.5 : 1),
-    dmg: at(u.cannon, [GUN.dmg, 3, 5]),
-    r: at(u.cannon, [GUN.r, 8, 10]),
-    pierce: at(u.cannon, [0, 1, 3]),
+    interval: s.interval * at(u.scatter, s.scatterSlow) * at(u.cannon, s.cannonSlow),
+    recoil: Math.min(s.maxRecoil, recoil) * (u.tail ? 0.5 : 1),
+    dmg: s.dmg * at(u.cannon, s.cannonDmg),
+    r: s.r + at(u.cannon, [0, 3, 5]),
+    pierce: s.pierce + at(u.cannon, [0, 1, 3]),
     bounces: at(u.ricochet, [0, 1, 2]),
     // 散彈射程短，要貼近才打得滿
-    shotLife: u.scatter ? 0.5 + 0.3 * Math.min(1, u.ricochet) : 2.6,
+    shotLife: s.short
+      ? s.life * (u.scatter ? 0.85 : 1) * (u.ricochet ? 1.35 : 1)
+      : u.scatter ? 0.5 + 0.3 * Math.min(1, u.ricochet) : s.life,
     tail: u.tail > 0,
-    speedCap: SHIP.lightCap + 40 * Math.min(1, u.scatter),
+    speedCap: s.speedCap + 40 * Math.min(1, u.scatter),
     heavyCd: HEAVY.cooldown * at(u.mine, [1, 1.12, 1.12]),
     ramDmg: at(u.ram, [0, 4, 8]),
     ramSpeed: at(u.ram, [Infinity, 380, 310]),
@@ -69,7 +82,15 @@ export function loadout(u: Upgrades): Loadout {
     flameDmg: at(u.trail, [0, 1, 2]),
     mineDmg: at(u.mine, [0, 6, 11]),
     mineR: at(u.mine, [0, 135, 165]),
-    coastDrag: u.brake ? 5.5 : SHIP.drag,
+    drag: s.drag,
+    coastDrag: u.brake ? 5.5 : s.drag,
+    bounce: s.bounce,
+    speed: s.speed,
+    spray: s.spray,
+    selfPush: Math.min(260, s.recoil * 1.6),
+    windup: s.windup,
+    heat: s.heat,
+    duty: dutyOf(s),
     seekers: u.seek,
     magnet: SHARD.magnet * (u.seek ? 0.7 : 1),
     maxHp: SHIP.hp + u.hull,
@@ -77,7 +98,7 @@ export function loadout(u: Upgrades): Loadout {
 }
 
 /** 連射的平均推力（加速度）。頭目的吸力以它為上限。 */
-export const thrust = (l: Loadout) => l.recoil / l.interval;
+export const thrust = (l: Loadout) => (l.recoil / l.interval) * l.duty;
 
 /** 抽三張不重複、而且還沒疊滿的卡；不夠時用補給補滿。 */
 export function drawOffer(u: Upgrades, rng: Rng): CardId[] {

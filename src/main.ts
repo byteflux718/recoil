@@ -3,17 +3,24 @@ import { Sound } from './app/audio.ts';
 import { Demo, type Rect } from './app/demo.ts';
 import { buildHtml, cardsHtml } from './app/cards.ts';
 import { Controls } from './app/input.ts';
-import { load, loadBest, save } from './app/storage.ts';
+import { SHIP_TEXT, shipsHtml } from './app/hangar.ts';
+import { currentStreak, finishDaily, startDaily, unlocked, unlockedShips, type Progress } from './app/progress.ts';
+import type { RunSummary } from './app/scorecard.ts';
+import { ShareCard, type ShareResult } from './app/share.ts';
+import { load, loadBest, loadProgress, save, saveProgress } from './app/storage.ts';
 import { Effects } from './render/effects.ts';
+import { hullSvg } from './render/hulls.ts';
 import { Renderer } from './render/renderer.ts';
 import { COMBO, STEP } from './sim/config.ts';
+import { createDailyWorld, DAILY_ARENA, dayAt, dayShip, dayText, FIRST_DAY, msToNextDay, readDayLink } from './sim/daily.ts';
 import { clamp, multiplier } from './sim/rules.ts';
+import { SHIP_IDS, type ShipId } from './sim/ships.ts';
 import type { World } from './sim/types.ts';
 import { loadout } from './sim/upgrades.ts';
 import { choose, waveLength } from './sim/waves.ts';
 import { createWorld, resizeWorld, step } from './sim/world.ts';
 
-type Phase = 'title' | 'playing' | 'picking' | 'paused' | 'dying' | 'results';
+type Phase = 'title' | 'daily' | 'ships' | 'share' | 'playing' | 'picking' | 'paused' | 'dying' | 'results';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const el = {
@@ -23,6 +30,11 @@ const el = {
   restart: $('restart'), again: $('again'), logo: $('logo'), stage: $('stage'), titleBest: $('title-best'),
   rScore: $('r-score'), rRecord: $('r-record'), rBest: $('r-best'), rCombo: $('r-combo'), rTime: $('r-time'), rWave: $('r-wave'), rBoss: $('r-boss'), rBuild: $('r-build'),
   build: $('build'), wave: $('wave'), waveName: $('wave-name'), waveBar: $('wave-bar'), banner: $('banner'),
+  toDaily: $('to-daily'), toShips: $('to-ships'), shipList: $('ship-list'),
+  dDate: $('d-date'), dNote: $('d-note'), dShip: $('d-ship'), dBest: $('d-best'), dTries: $('d-tries'), dStreak: $('d-streak'),
+  dInfo: $('d-info'), dStart: $('d-start'), dToday: $('d-today'), dLeft: $('d-left'),
+  rTitle: $('results-h'), rBestLabel: $('r-best-label'), rUnlock: $('r-unlock'), toShare: $('to-share'),
+  sImg: $<HTMLImageElement>('s-img'), sShare: $('s-share'), sSave: $('s-save'), sStatus: $('s-status'), sText: $<HTMLTextAreaElement>('s-text'), sBack: $('s-back'),
   pick: $('pick'), pickH: $('pick-h'), cards: $('cards'),
 };
 const params = new URLSearchParams(location.hash.slice(1));
@@ -38,6 +50,16 @@ let phase: Phase = 'title';
 let world: World;
 let demo: Demo | null = null;
 let best = loadBest();
+let progress = loadProgress();
+/** 正在玩的每日挑戰；onTime 是開始時就在當天，跨過換日仍算那一天。一般模式是 null */
+let run: { day: number; onTime: boolean } | null = null;
+/** 每日挑戰畫面顯示的日子 */
+let day = 0;
+/** 這局新解鎖的船 */
+let fresh: ShipId[] = [];
+let summary: RunSummary | null = null;
+let card: ShareCard | null = null;
+const today = () => dayAt(Date.now());
 let acc = 0;
 let lastFrame = 0;
 /** 目前階段開始後經過的真實秒數 */
@@ -54,20 +76,115 @@ function setPhase(p: Phase): void {
   phase = p;
   phaseT = 0;
   document.body.dataset.phase = p;
+  // 隱藏的按鈕若還留著焦點，空白鍵會按到它
+  (document.activeElement as HTMLElement | null)?.blur();
 }
+
+/** 改進度前先重讀，另一個分頁存的才不會被蓋掉。回傳新解鎖的船。 */
+function record(change: (p: Progress) => void): ShipId[] {
+  const before = unlockedShips(progress);
+  progress = loadProgress();
+  change(progress);
+  saveProgress(progress);
+  const got = unlockedShips(progress).filter((id) => !before.includes(id));
+  fresh.push(...got);
+  return got;
+}
+const unlockText = (ids: ShipId[]) => (ids.length ? `解鎖新飛船：${ids.map((id) => SHIP_TEXT[id].name).join('、')}` : '');
 
 function showTitle(): void {
   setPhase('title');
+  run = null;
+  renderer.arena = null;
+  layout();
+  el.toShips.innerHTML = `${hullSvg(progress.ship)}換船`;
   el.titleBest.textContent = best > 0 ? `最高分 ${fmt.format(best)}` : '';
-  demo = new Demo(renderer.worldW, renderer.worldH, stageRect());
+  demo = new Demo(renderer.worldW, renderer.worldH, stageRect(), progress.ship);
   world = demo.world;
   fx.reset(world.w, world.h);
 }
 
-function startGame(): void {
+/** 每日挑戰、選船都疊在開始畫面的示範上 */
+function openOver(p: Phase): void {
+  if (!demo) showTitle();
+  setPhase(p);
+}
+
+function openShips(): void {
+  openOver('ships');
+  el.shipList.innerHTML = shipsHtml(progress);
+}
+
+function chooseShip(id: ShipId): void {
+  if (phase !== 'ships' || !unlocked(progress, id)) return;
+  record((p) => (p.ship = id));
+  sound.unlock();
+  sound.ui();
+  showTitle();
+}
+
+function openDaily(which: number, note = ''): void {
+  openOver('daily');
+  day = which;
+  const past = day !== today();
+  const r = progress.days[dayText(day)];
+  const ship = dayShip(day);
+  el.dDate.textContent = dayText(day);
+  el.dNote.textContent = past ? '這天已經過了。還是可以玩，但不算進連續天數。' : note;
+  el.dShip.innerHTML = `${hullSvg(ship)}<span><b>${SHIP_TEXT[ship].name}</b>${SHIP_TEXT[ship].how}</span>`;
+  el.dBest.textContent = r?.best ? fmt.format(r.best) : '–';
+  el.dTries.textContent = String(r?.tries ?? 0);
+  el.dStreak.textContent = String(currentStreak(progress, today()));
+  el.dInfo.textContent = `第 ${day - FIRST_DAY + 1} 期。同一天大家的飛船、場地、出怪順序和抽卡規則都一樣，可以重複挑戰。`;
+  el.dToday.hidden = !past;
+  shownLeft = '';
+  updateCountdown();
+}
+
+let shownLeft = '';
+function updateCountdown(): void {
+  const now = Date.now();
+  // 開著畫面跨過換日：原本是今天的就換成新的一天
+  if (el.dToday.hidden && day !== dayAt(now)) {
+    openDaily(dayAt(now), '換日了，這是新的挑戰。');
+    return;
+  }
+  const s = Math.ceil(msToNextDay(now) / 1000);
+  const two = (n: number) => String(Math.floor(n)).padStart(2, '0');
+  const text = `離下一次換日 ${two(s / 3600)}:${two((s / 60) % 60)}:${two(s % 60)}（UTC+8 午夜）`;
+  if (text !== shownLeft) el.dLeft.textContent = shownLeft = text;
+}
+
+/** 網址帶 #daily=日期 時直接打開那天；看不懂的日期改開今天的 */
+function openLink(): boolean {
+  const link = readDayLink(new URLSearchParams(location.hash.slice(1)).get('daily'), today());
+  if (link.status === 'none') return false;
+  if (link.day !== null) openDaily(link.day);
+  else openDaily(today(), link.status === 'future' ? '連結的那天還沒到，先玩今天的。' : '連結裡的日期無效，先玩今天的。');
+  return true;
+}
+
+/** 重來一局：沿用目前的模式 */
+function again(): void {
+  if (!run) startGame();
+  // 換日後「再來一局」改玩新的一天，不會不小心玩到不算數的
+  else if (run.onTime && run.day !== today()) openDaily(today(), '換日了，這是新的挑戰。');
+  else startGame(run.day);
+}
+
+/** 給日期就是每日挑戰，不給就是一般模式 */
+function startGame(daily: number | null = null): void {
   demo = null;
+  fresh = [];
+  summary = card = null;
   const seed = params.has('seed') ? Number(params.get('seed')) : Math.floor(Math.random() * 2 ** 32);
-  world = createWorld(seed, renderer.worldW, renderer.worldH);
+  run = daily === null ? null : { day: daily, onTime: daily === today() };
+  renderer.arena = run ? DAILY_ARENA : null;
+  layout();
+  if (run) {
+    world = createDailyWorld(run.day);
+    record((p) => startDaily(p, run!.day));
+  } else world = createWorld(seed, renderer.worldW, renderer.worldH, false, { ship: progress.ship });
   fx.reset(world.w, world.h);
   acc = 0;
   controls.release();
@@ -77,12 +194,14 @@ function startGame(): void {
   setPhase('playing');
   sound.unlock();
   sound.ui();
-  (document.activeElement as HTMLElement | null)?.blur();
+  if (run) banner(`每日挑戰 ${dayText(run.day).slice(5).replace('-', '/')}`, `今天的飛船：${SHIP_TEXT[world.ship].name}`, 2);
 }
 
 function pauseGame(): void {
   if (phase !== 'playing') return;
   controls.release();
+  // 放開按鍵不代表要開砲
+  world.player.wind = 0;
   setPhase('paused');
   el.resume.focus({ preventScroll: true });
   sound.suspend();
@@ -92,7 +211,6 @@ function resumeGame(): void {
   if (phase !== 'paused') return;
   setPhase('playing');
   sound.unlock();
-  el.resume.blur();
 }
 
 // ---------- 三選一 ----------
@@ -105,7 +223,7 @@ let pressedCard = -1;
 function openPick(): void {
   controls.dropHeavy();
   el.pickH.textContent = `撐過第 ${world.wave} 波，選一張強化`;
-  el.cards.innerHTML = cardsHtml(world.offer!, world.upgrades);
+  el.cards.innerHTML = cardsHtml(world.offer!, world.upgrades, world.ship);
   el.cards.classList.remove('armed');
   pressedCard = -1;
   setPhase('picking');
@@ -142,16 +260,35 @@ function banner(title: string, sub = '', seconds = 1.3, boss = false): void {
   bannerT = seconds;
 }
 
-function showResults(): void {
-  const record = world.score > best;
-  if (record) {
-    best = world.score;
-    save('best', String(best));
-    sound.record();
+let isRecord = false;
+/** 死亡當下就存檔，之後馬上重來或關掉頁面也不會漏記 */
+function settle(): void {
+  save('plays', String((Number(load('plays')) || 0) + 1));
+  record((p) => {
+    p.plays[world.ship]++;
+    if (run) isRecord = finishDaily(p, run.day, world.score, run.onTime);
+  });
+  if (!run) {
+    isRecord = world.score > best;
+    if (isRecord) save('best', String((best = world.score)));
   }
+  const portrait = innerHeight > innerWidth;
+  summary = {
+    score: world.score, wave: world.wave, combo: world.maxCombo, bosses: world.bossesDown, upgrades: { ...world.upgrades },
+    ship: world.ship, date: run ? dayText(run.day) : null,
+    device: !controls.touch ? '電腦' : Math.min(innerWidth, innerHeight) >= 600 ? '平板' : portrait ? '手機直向' : '手機橫向',
+  };
+}
+
+function showResults(): void {
+  if (isRecord) sound.record();
+  const rec = run && progress.days[dayText(run.day)];
+  el.rTitle.textContent = run ? `每日挑戰 ${dayText(run.day)}` : '這局得分';
+  el.rBestLabel.textContent = run ? `當天最佳（${rec?.tries ?? 1} 次）` : '最高分';
+  el.rUnlock.textContent = fresh.length ? `${unlockText(fresh)}　去看看` : '';
   el.rScore.textContent = fmt.format(world.score);
-  el.rRecord.textContent = record ? '新的最高分！' : '';
-  el.rBest.textContent = fmt.format(best);
+  el.rRecord.textContent = isRecord ? (run ? '當天新紀錄！' : '新的最高分！') : '';
+  el.rBest.textContent = fmt.format(rec ? rec.best : best);
   el.rCombo.textContent = String(world.maxCombo);
   const s = Math.floor(world.t);
   el.rTime.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
@@ -160,6 +297,32 @@ function showResults(): void {
   el.rBuild.innerHTML = buildHtml(world.upgrades, true);
   setPhase('results');
 }
+
+// ---------- 分享 ----------
+
+function openShare(): void {
+  if (!summary || phase !== 'results') return;
+  card ??= new ShareCard(summary);
+  el.sImg.src = card.preview;
+  el.sText.value = card.text;
+  el.sText.classList.remove('need');
+  el.sStatus.textContent = '';
+  // 桌面的系統分享選單多半沒有聊天軟體，直接下載加複製比較實用
+  el.sShare.hidden = !(controls.touch && card.canShare());
+  el.sSave.className = el.sShare.hidden ? 'primary' : 'second';
+  setPhase('share');
+}
+
+function shareDone(r: ShareResult): void {
+  if (r === 'cancelled') return;
+  el.sText.classList.toggle('need', r === 'copy-failed');
+  el.sStatus.textContent = r === 'shared' ? '已分享' : r === 'copied' ? '圖片已下載，文字已複製' : '圖片已下載。這個瀏覽器不能自動複製，請自己複製下面的文字。';
+}
+
+el.toShare.addEventListener('click', openShare);
+el.sShare.addEventListener('click', () => void card?.share().then(shareDone));
+el.sSave.addEventListener('click', () => void card?.saveAndCopy().then(shareDone));
+el.sBack.addEventListener('click', () => setPhase('results'));
 
 // ---------- 版面 ----------
 
@@ -171,15 +334,22 @@ document.body.append(probe);
 function stageRect(): Rect {
   const r = el.stage.getBoundingClientRect();
   const a = renderer.toWorld(r.left, r.top);
+  // 開始畫面隱藏時量不到，先用整個場地
+  if (r.width === 0) return { x: 0, y: 0, w: renderer.worldW, h: renderer.worldH };
   return { x: a.x, y: a.y, w: r.width / renderer.scale, h: r.height / renderer.scale };
 }
 
-function resize(): void {
+/** 依視窗和模式算出場地與縮放 */
+function layout(): void {
   const c = getComputedStyle(probe);
   renderer.resize(innerWidth, innerHeight, devicePixelRatio || 1, {
     top: parseFloat(c.paddingTop) || 0, right: parseFloat(c.paddingRight) || 0,
     bottom: parseFloat(c.paddingBottom) || 0, left: parseFloat(c.paddingLeft) || 0,
   });
+}
+
+function resize(): void {
+  layout();
   if (!world || (world.w === renderer.worldW && world.h === renderer.worldH)) return;
   resizeWorld(world, renderer.worldW, renderer.worldH);
   fx.trail = [];
@@ -231,7 +401,8 @@ function updateHud(): void {
   if (boss?.boss) left = boss.boss.mode === 'intro' ? 1 - boss.boss.t / boss.boss.dur : boss.hp / boss.boss.maxHp;
   el.waveBar.style.transform = `scaleX(${clamp(left, 0, 1)})`;
   // 船飛到資訊下面時讓開
-  el.hud.classList.toggle('faded', p.y * renderer.scale < 135 && p.x * renderer.scale < 380);
+  const at = renderer.toScreen(p.x, p.y);
+  el.hud.classList.toggle('faded', at.y < 143 && at.x < 388);
 
   const heavyK = 1 - p.heavyCd / world.gun.heavyCd;
   el.heavy.style.setProperty('--k', heavyK.toFixed(3));
@@ -252,7 +423,9 @@ const plays = Number(load('plays')) || 0;
 let coachText = '';
 function updateCoach(): void {
   let text = '';
-  if (plays < 3 && !world.over) {
+  const { hint } = SHIP_TEXT[world.ship];
+  if (hint && progress.plays[world.ship] < 2 && !world.over && world.t < 7) text = hint;
+  else if (plays < 3 && !world.over) {
     if (world.t < 5) text = controls.touch ? '往敵人拖曳開火，船會往反方向飛' : '按住左鍵開火，船會往反方向飛';
     else if (world.t > 11 && world.t < 16) text = controls.touch ? '被包圍時：按住重擊鈕再放開' : '被包圍時：按住右鍵再放開';
   }
@@ -284,6 +457,7 @@ function advance(dt: number): void {
     acc -= STEP;
     const p = world.player;
     const input = demo ? demo.input(STEP) : controls.read(renderer.toScreen(p.x, p.y));
+    if (!demo) input.aim = renderer.toWorldAngle(input.aim);
     step(world, input, STEP);
     if (!demo) controls.consumed();
     fx.consume(world.events);
@@ -291,7 +465,7 @@ function advance(dt: number): void {
     if (!demo) sound.consume(world.events);
     else for (const e of world.events) if (e.type === 'shot') logoKick -= Math.cos(e.aim) * 9;
     if (world.over && phase === 'playing') {
-      save('plays', String((Number(load('plays')) || 0) + 1));
+      settle();
       setPhase('dying');
     }
     if (world.offer) {
@@ -304,10 +478,12 @@ function advance(dt: number): void {
 
 function announce(): void {
   for (const e of world.events) {
+    const got = e.type === 'wave' && e.wave > progress.wave ? record((p) => (p.wave = Math.max(p.wave, e.wave)))
+      : e.type === 'bossDown' ? record((p) => p.bosses++) : [];
     if (e.type === 'wave' && e.boss) banner('奇點接近中', '它會把你吸過去，朝它開槍就能退開', 2.6, true);
-    else if (e.type === 'wave' && e.wave > 1) banner(`第 ${e.wave} 波`);
+    else if (e.type === 'wave' && e.wave > 1) banner(`第 ${e.wave} 波`, unlockText(got), got.length ? 2.6 : 1.3);
     else if (e.type === 'bossDown') {
-      banner('擊破奇點', '', 1.6, true);
+      banner('擊破奇點', unlockText(got), got.length ? 2.8 : 1.6, true);
       slow = 0.9;
     }
   }
@@ -326,7 +502,7 @@ function frame(now: number): void {
   if (phase === 'picking' && phaseT >= ARM_POINTER) el.cards.classList.add('armed');
 
   const t0 = performance.now();
-  if (phase !== 'paused' && phase !== 'results' && phase !== 'picking') advance(dt);
+  if (phase !== 'paused' && phase !== 'results' && phase !== 'share' && phase !== 'picking') advance(dt);
   if (phase !== 'paused') fx.update(dt * (phase === 'dying' ? 0.55 : 1), world);
   const t1 = performance.now();
 
@@ -348,6 +524,7 @@ function frame(now: number): void {
     sound.pulse(world.t);
     adaptResolution(gap);
   }
+  if (phase === 'daily') updateCountdown();
   if (phase === 'dying' && phaseT > 1.15) showResults();
 }
 
@@ -375,9 +552,22 @@ function syncMute(): void {
   el.mute.setAttribute('aria-pressed', String(sound.muted));
 }
 
-el.start.addEventListener('click', startGame);
-el.again.addEventListener('click', startGame);
-el.restart.addEventListener('click', startGame);
+el.start.addEventListener('click', () => startGame());
+el.again.addEventListener('click', again);
+el.restart.addEventListener('click', again);
+el.toDaily.addEventListener('click', () => openDaily(today()));
+el.dToday.addEventListener('click', () => openDaily(today()));
+el.dStart.addEventListener('click', () => startGame(day));
+el.toShips.addEventListener('click', openShips);
+el.rUnlock.addEventListener('click', openShips);
+el.shipList.addEventListener('click', (e) => {
+  const id = (e.target as Element).closest<HTMLElement>('.ship-card')?.dataset.ship;
+  if (id) chooseShip(id as ShipId);
+});
+for (const b of document.querySelectorAll('.to-title')) b.addEventListener('click', showTitle);
+addEventListener('hashchange', () => {
+  if (['title', 'daily', 'ships', 'results', 'share'].includes(phase)) openLink();
+});
 el.resume.addEventListener('click', resumeGame);
 el.pause.addEventListener('click', pauseGame);
 el.mute.addEventListener('click', () => {
@@ -402,28 +592,36 @@ addEventListener('keydown', (e) => {
       } else if (!onButton && phase === 'title') {
         e.preventDefault();
         startGame();
+      } else if (!onButton && phase === 'daily' && phaseT > 0.25) {
+        e.preventDefault();
+        startGame(day);
       } else if (!onButton && phase === 'results' && phaseT > 0.35) {
         e.preventDefault();
-        startGame();
+        again();
       }
       break;
     case 'Digit1':
     case 'Digit2':
     case 'Digit3':
+    case 'Digit4':
     case 'Numpad1':
     case 'Numpad2':
     case 'Numpad3':
-      if (phaseT >= ARM_KEY) pick(Number(e.code.at(-1)) - 1);
+    case 'Numpad4':
+      if (phase === 'ships') chooseShip(SHIP_IDS[Number(e.code.at(-1)) - 1]!);
+      else if (phaseT >= ARM_KEY) pick(Number(e.code.at(-1)) - 1);
       break;
     case 'KeyR':
-      if (phase !== 'title') startGame();
+      if (['playing', 'paused', 'dying', 'results'].includes(phase)) again();
       break;
     case 'KeyM':
       toggleMute();
       break;
     case 'Escape':
     case 'KeyP':
-      if (phase === 'paused') resumeGame();
+      if (phase === 'daily' || phase === 'ships') showTitle();
+      else if (phase === 'share') setPhase('results');
+      else if (phase === 'paused') resumeGame();
       else pauseGame();
       break;
   }
@@ -448,8 +646,8 @@ syncMotion();
 syncMute();
 document.body.classList.toggle('touch', (controls.touch = matchMedia('(pointer: coarse)').matches));
 
-resize();
 showTitle();
+openLink();
 requestAnimationFrame((t) => {
   lastFrame = t;
   frame(t);

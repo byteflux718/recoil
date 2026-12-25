@@ -49,7 +49,14 @@ export class Sound {
     comp.ratio.value = 8;
     comp.attack.value = 0.002;
     comp.release.value = 0.12;
-    this.out.connect(comp).connect(ctx.destination);
+    // 很多聲音同一瞬間響起時，壓縮器來不及壓住尖峰；0.8 以下原樣通過，以上柔和收斂到 0.98
+    const limit = ctx.createWaveShaper();
+    limit.curve = Float32Array.from({ length: 2001 }, (_, i) => {
+      const x = i / 1000 - 1;
+      const a = Math.abs(x);
+      return a <= 0.8 ? x : Math.sign(x) * (0.8 + 0.18 * Math.tanh((a - 0.8) / 0.18));
+    });
+    this.out.connect(comp).connect(limit).connect(ctx.destination);
     this.noiseBuf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
     const d = this.noiseBuf.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
@@ -118,6 +125,18 @@ export class Sound {
   private on(e: GameEvent): void {
     switch (e.type) {
       case 'shot':
+        if (e.power > 1.5) {
+          // 冰壺和重錘：一發一發的重擊聲
+          if (!this.ok('thud', 0.08)) return;
+          const k = Math.min(1, e.power / 5);
+          this.tone({ type: 'sine', from: 260 - 60 * k, to: 45, dur: 0.12 + 0.16 * k, gain: 0.25 + 0.35 * k });
+          this.noise({ from: 2400, to: 300, dur: 0.06 + 0.12 * k, gain: 0.2 + 0.15 * k });
+          return;
+        }
+        if (e.power < 0.8) {
+          if (this.ok('spray', 0.07)) this.noise({ from: 1500 + Math.random() * 500, to: 900, dur: 0.11, gain: 0.2, q: 0.6 });
+          return;
+        }
         if (!this.ok('shot', 0.05)) return;
         this.tone({ from: 520 + Math.random() * 60, to: 130, dur: 0.08, gain: 0.13 });
         this.noise({ from: 2600, to: 700, dur: 0.05, gain: 0.16 });
@@ -132,6 +151,12 @@ export class Sound {
         if (!this.ok('ready', 0.2)) return;
         this.tone({ type: 'sine', from: 880, dur: 0.09, gain: 0.12 });
         this.tone({ type: 'sine', from: 1320, dur: 0.14, gain: 0.12, delay: 0.06 });
+        break;
+      case 'windFull':
+        if (this.ok('wind', 0.1)) this.tone({ type: 'sine', from: 990, dur: 0.07, gain: 0.12 });
+        break;
+      case 'overheat':
+        if (this.ok('hot', 0.3)) this.noise({ from: 5000, to: 500, dur: 0.5, gain: 0.3, type: 'highpass' });
         break;
       case 'hit':
         if (!this.ok('hit', 0.035)) return;
