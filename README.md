@@ -89,7 +89,7 @@ npm run dev        # 開發伺服器
 - `src/sim/`：遊戲規則，不碰畫面。固定每秒 120 步，亂數有種子。
   - `config.ts` 手感與難度數值，`rules.ts` 後座力和難度曲線，`ships.ts` 四艘船的數值，`handling.ts` 開局到後期的手感、煞車與路線預測，`upgrades.ts` 強化與疊加上限。
   - `world.ts` 主流程和玩家，`waves.ts` 波次、出怪、選卡，`enemies.ts` 小怪，`boss.ts` 頭目，`combat.ts` 傷害，`daily.ts` 每日挑戰的日期、種子和連結。
-- `src/render/`：Canvas 繪圖、船的外形、粒子、震動、背景網格。只讀遊戲狀態和事件。
+- `src/render/`：Canvas 繪圖。只讀遊戲狀態和事件。船、敵人、背景都是在瀏覽器裡現算的貼圖，沒有外部圖檔；美術規範、各檔案的分工和檢查工具見 `docs/ART.md`。
 - `src/app/`：輸入、音效合成、強化卡、選船、開始畫面示範。`progress.ts` 解鎖與連續天數，`storage.ts` 存檔，`scorecard.ts` 成績圖，`share.ts` 分享。
 - 存檔放在瀏覽器的 localStorage，逐欄檢查，壞掉的欄位用預設值。
 - `src/main.ts`：主迴圈和畫面切換。

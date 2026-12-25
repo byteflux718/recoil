@@ -1,5 +1,7 @@
-import { drawHull, path } from '../render/hulls.ts';
+import { drawHull, drawJets } from '../render/hulls.ts';
+import { drawIcon } from '../render/icons.ts';
 import { COLOR, ENEMY_COLOR } from '../render/palette.ts';
+import { postcard } from '../render/space.ts';
 import type { ShipId } from '../sim/ships.ts';
 import { UPGRADE_IDS, type Upgrades } from '../sim/upgrades.ts';
 import { CARDS } from './cards.ts';
@@ -47,64 +49,73 @@ export function drawScoreCard(r: RunSummary): HTMLCanvasElement {
     if (w > maxW) c.font = `${weight} ${Math.floor((size * maxW) / w)}px ${FONT}`;
     c.fillText(s, x, y);
   };
-  const glow = (color: string, blur: number, draw: () => void) => {
+  // 字浮在背景上：下方一道深色厚邊，不用光暈
+  const raised = (depth: number, draw: () => void) => {
     c.save();
-    c.shadowColor = color;
-    c.shadowBlur = blur;
+    c.shadowColor = '#02040a';
+    c.shadowOffsetY = depth;
+    c.shadowBlur = depth * 0.6;
     draw();
     c.restore();
   };
-
-  c.fillStyle = COLOR.bg;
-  c.fillRect(0, 0, SIZE, SIZE);
-  // 背景網格從船的位置往外凹，像剛開過一砲
-  c.strokeStyle = '#1b2852';
-  c.lineWidth = 2.5;
-  const bend = (x: number, y: number): [number, number] => {
-    const dx = x - 235;
-    const dy = y - 610;
-    const k = 46 * Math.exp(-Math.hypot(dx, dy) / 170);
-    const d = Math.hypot(dx, dy) || 1;
-    return [x + (dx / d) * k, y + (dy / d) * k];
+  /** 和遊戲裡一樣的切角金屬板 */
+  const plate = (x: number, y: number, w: number, h: number, cut: number, fill: string, line: string) => {
+    c.beginPath();
+    c.moveTo(x + cut, y);
+    c.lineTo(x + w, y);
+    c.lineTo(x + w, y + h - cut);
+    c.lineTo(x + w - cut, y + h);
+    c.lineTo(x, y + h);
+    c.lineTo(x, y + cut);
+    c.closePath();
+    c.fillStyle = fill;
+    c.fill();
+    c.strokeStyle = line;
+    c.lineWidth = 3;
+    c.stroke();
   };
+
+  c.drawImage(postcard(SIZE, r.wave), 0, 0);
+  // 場地邊框和護角
+  c.strokeStyle = COLOR.rail;
+  c.lineWidth = 20;
+  c.strokeRect(14, 14, SIZE - 28, SIZE - 28);
+  c.strokeStyle = COLOR.railLight;
+  c.lineWidth = 4;
+  c.strokeRect(26, 26, SIZE - 52, SIZE - 52);
+  c.strokeStyle = '#d3dce6';
+  c.lineWidth = 14;
   c.beginPath();
-  for (let a = 0; a <= SIZE; a += 90) {
-    for (let b = 0; b <= SIZE; b += 18) {
-      c[b === 0 ? 'moveTo' : 'lineTo'](...bend(a, b));
-    }
-    for (let b = 0; b <= SIZE; b += 18) {
-      c[b === 0 ? 'moveTo' : 'lineTo'](...bend(b, a));
-    }
+  for (const [x, y, dx, dy] of [[15, 15, 1, 1], [SIZE - 15, 15, -1, 1], [SIZE - 15, SIZE - 15, -1, -1], [15, SIZE - 15, 1, -1]] as const) {
+    c.moveTo(x + dx * 96, y);
+    c.lineTo(x, y);
+    c.lineTo(x, y + dy * 96);
   }
   c.stroke();
-  glow('#3d6bff', 30, () => {
-    c.strokeStyle = '#5b83ff';
-    c.lineWidth = 7;
-    c.strokeRect(20, 20, SIZE - 40, SIZE - 40);
-  });
 
   // 標題列
   c.textBaseline = 'alphabetic';
-  glow(COLOR.ship, 26, () => text('後座力', 60, 142, 92, COLOR.text, 'left', 900));
+  raised(7, () => text('後座力', 60, 142, 92, COLOR.text, 'left', 900));
   if (r.date) {
     text('每日挑戰', SIZE - 60, 98, 46, COLOR.shard, 'right');
     text(r.date, SIZE - 60, 152, 46, COLOR.text, 'right');
   } else text('一般模式', SIZE - 60, 134, 46, '#b9c8ea', 'right');
 
   // 分數
-  glow(COLOR.ship, 44, () => text(num(r.score), SIZE / 2, 402, 262, '#ffffff', 'center', 900, 950));
+  raised(14, () => text(num(r.score), SIZE / 2, 402, 262, '#f6f9fc', 'center', 900, 950));
 
   // 船
   c.save();
-  c.translate(225, 588);
+  c.translate(205, 600);
   c.rotate(-0.42);
   c.scale(5.4, 5.4);
-  c.lineJoin = 'round';
-  glow(COLOR.ship, 60, () => drawHull(c, r.ship, COLOR.ship, '#ffffff'));
+  drawJets(c, r.ship, 5.4);
+  drawHull(c, r.ship, 5.4, -0.42);
   c.restore();
   text(SHIP_TEXT[r.ship].name, 225, 752, 50, COLOR.text, 'center');
 
   // 三個數字
+  plate(392, 508, 650, 214, 26, '#0a1120d0', '#3b4b66');
   const stat = (x: number, value: string, label: string, color: string) => {
     text(value, x, 632, 124, color, 'center', 900, 210);
     text(label, x, 700, 42, '#b9c8ea', 'center', 700);
@@ -119,17 +130,14 @@ export function drawScoreCard(r: RunSummary): HTMLCanvasElement {
   const x0 = SIZE / 2 - ((have.length - 1) * (cell + 6)) / 2;
   have.forEach((id, i) => {
     const x = x0 + i * (cell + 6);
-    c.fillStyle = '#17224a';
-    c.beginPath();
-    c.roundRect(x - cell / 2, 806, cell, cell, 16);
-    c.fill();
+    plate(x - cell / 2, 806, cell, cell, 14, '#131d2f', '#3b4b66');
     c.save();
-    c.translate(x - 32, 820);
-    c.scale(64 / 24, 64 / 24);
+    c.translate(x - 36, 816);
+    c.scale(3, 3);
     c.strokeStyle = COLOR.text;
     c.lineWidth = 2.1;
     c.lineJoin = c.lineCap = 'round';
-    c.stroke(path(CARDS[id].icon));
+    drawIcon(c, id, CARDS[id].icon);
     c.restore();
     if (r.upgrades[id] > 1) {
       c.fillStyle = COLOR.shard;
@@ -141,7 +149,7 @@ export function drawScoreCard(r: RunSummary): HTMLCanvasElement {
   });
   if (have.length === 0) text('還沒拿到強化', SIZE / 2, 868, 42, '#8496c4', 'center', 700);
 
-  text(SITE.replace('https://', '').replace(/\/$/, ''), 60, 1012, 42, COLOR.ship, 'left', 700);
+  text(SITE.replace('https://', '').replace(/\/$/, ''), 60, 1012, 42, '#8fe9f7', 'left', 700);
   text(r.device, SIZE - 60, 1012, 42, '#b9c8ea', 'right', 700);
   return canvas;
 }

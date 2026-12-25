@@ -1,3 +1,4 @@
+import { iconSvg } from '../render/icons.ts';
 import type { ShipId } from '../sim/ships.ts';
 import { MAX_LEVEL, isUpgrade, type CardId, type UpgradeId, type Upgrades } from '../sim/upgrades.ts';
 
@@ -5,7 +6,7 @@ interface CardText {
   name: string;
   gain: string;
   cost: string;
-  /** 24×24 的線條圖示 */
+  /** 24×24 的線條圖示；render/icons.ts 還沒畫好圖的強化才會用到 */
   icon: string;
 }
 
@@ -28,7 +29,7 @@ export const CARDS: Record<CardId, CardText> = {
 /** 重錘放開才射擊，急煞改成蓄滿後按著才作用 */
 const WIND_BRAKE: CardText = { ...CARDS.brake, gain: '蓄滿後繼續按住，船會煞車', cost: '不能蓄著力滑行' };
 
-const icon = (id: CardId) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${CARDS[id].icon}"/></svg>`;
+const icon = (id: CardId) => iconSvg(id, CARDS[id].icon);
 
 /** 三張卡的 HTML。內容全部來自上面的固定文字。 */
 export function cardsHtml(offer: CardId[], have: Upgrades, ship: ShipId): string {
