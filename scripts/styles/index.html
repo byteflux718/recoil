@@ -1,0 +1,21 @@
+<!doctype html>
+<meta charset="utf-8" />
+<style>
+  body { margin: 0; font-family: 'Noto Sans CJK TC', sans-serif; }
+  canvas#c { display: block; }
+  .hud { position: absolute; inset: 0; width: 390px; height: 844px; font-weight: 800; }
+  .hud > * { position: absolute; } .hud * { box-sizing: border-box; }
+  .score { left: 20px; top: 17px; font-size: 34px; line-height: 1.2; }
+  .pips { left: 20px; top: 61px; display: flex; gap: 5px; } .pip { width: 21px; height: 11px; }
+  .tiles { left: 20px; top: 82px; display: flex; gap: 5px; } .tile { width: 30px; height: 30px; }
+  .combo { left: 141px; top: 17px; width: 112px; white-space: nowrap; } .mult { font-size: 32px; line-height: 1.25; } .combo span { font-size: 13px; margin-left: 8px; }
+  .pop { width: 60px; text-align: center; font-size: 15px; }
+  .bar { height: 7px; overflow: hidden; } .bar i { display: block; height: 100%; } .combo .bar { margin-top: 3px; }
+  .boss { right: 20px; top: 80px; width: 190px; text-align: center; font-size: 16px; } .boss .bar { height: 11px; margin-top: 3px; }
+  .btn { top: 16px; width: 46px; height: 46px; padding: 10px; } .btn.m { right: 68px; } .btn.p { right: 16px; }
+  .btn svg { display: block; fill: none; stroke: #fff; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; -webkit-text-stroke: 0; }
+  .heavy { right: 24px; bottom: 26px; width: 78px; height: 78px; border-radius: 50%; display: grid; place-items: center; font-size: 18px; }
+  .heavy::before { content: ''; position: absolute; inset: -9px; border-radius: 50%; mask: radial-gradient(circle, #0000 42px, #000 43px); }
+</style>
+<canvas id="c"></canvas>
+<script type="module" src="./main.ts"></script>

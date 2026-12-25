@@ -4,6 +4,7 @@
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { chromium, type Page } from 'playwright';
+import { LAYOUT } from './styles/kit.ts';
 
 const [old, ...only] = process.argv.slice(2);
 const OUT = 'artifacts/compare';
@@ -32,6 +33,7 @@ interface Scene {
   shards?: [number, number][];
   warns?: [string, number, number, number][];
   zones?: [number, number, number, number][];
+  bossAt?: [number, number];
   boss?: { mode: string; k: number; rage?: boolean; hp?: number };
   up?: Record<string, number>;
   /** 最後送出的事件，每 40 毫秒一輪 */
@@ -83,6 +85,12 @@ const SCENES: Record<string, Scene> = {
   'portrait-chaos': CHAOS, 'desktop-chaos': { ...CHAOS, view: DESK, wave: 7, ship: 'flare' },
   'boss-1-rest': bossScene(PHONE, 'rest', 0.3), 'boss-2-ring': bossScene(PHONE, 'ring', 0.75), 'boss-3-inhale': bossScene(PHONE, 'inhale', 0.6),
   'boss-4-barrage-rage': { ...bossScene(PHONE, 'barrage', 0.6, true), zones: [[0.3, 0.86, 84, 0.7], [0.66, 0.8, 84, 0.3]] }, 'boss-5-ring-rage': bossScene(DESK, 'ring', 0.5, true), 'boss-6-intro': bossScene(DESK, 'intro', 0.7), 'boss-7-inhale-land': bossScene(LAND, 'inhale', 0.7, true),
+  // 風格樣張的同一個場面
+  style: {
+    view: PHONE, wave: 4, at: LAYOUT.ship.at as [number, number], aim: LAYOUT.ship.aim, hp: 3, boss: { mode: 'rest', k: LAYOUT.boss.k, hp: 0.78 }, bossAt: LAYOUT.boss.at as [number, number],
+    foes: LAYOUT.foes.map(([k, x, y, a, st]) => [k, x, y, a, st, 0.12] as Foe), shots: LAYOUT.shots, bullets: LAYOUT.bullets, shards: LAYOUT.shards, up: { scatter: 1, tail: 1, mine: 1 },
+    events: [[shot(1)], [kill(LAYOUT.boom.kind, ...LAYOUT.boom.at)], [shot(1)]], wait: 900,
+  },
   'ui-title-portrait': { view: PHONE, ui: 'title' }, 'ui-title-desktop': { view: DESK, ui: 'title' }, 'ui-title-landscape': { view: LAND, ui: 'title' },
   'ui-ships-portrait': { view: PHONE, ui: 'ships' }, 'ui-ships-desktop': { view: DESK, ui: 'ships' }, 'ui-ships-landscape': { view: LAND, ui: 'ships' },
   'ui-pick-portrait': { view: PHONE, ui: 'pick' }, 'ui-pick-desktop': { view: DESK, ui: 'pick' }, 'ui-pick-landscape': { view: LAND, ui: 'pick' },
@@ -193,7 +201,7 @@ function stage(s: Scene): void {
   w.enemies = (s.foes ?? []).map(([k, x, y, a, st, t]) => foe(k, X(x), Y(y), a, st, t));
   if (s.boss) {
     const b = s.boss;
-    const e: any = foe('boss', X(0.52), Y(0.45), 2);
+    const e: any = foe('boss', X(s.bossAt?.[0] ?? 0.52), Y(s.bossAt?.[1] ?? 0.45), 2);
     e.hp = 165 * (b.hp ?? 1);
     e.boss = { mode: b.mode, last: 'rest', t: 1 - b.k, dur: 1, maxHp: 165, level: 1, rage: !!b.rage, gap: 1.9, step: 0, pull: b.mode === 'inhale' ? 330 : 130, goalX: 0, goalY: 0 };
     w.enemies.push(e);
