@@ -1,5 +1,5 @@
 // 整套關卡的瀏覽器檢查。由 e2e.ts 載入。
-//   campaign <touch|mouse> [自動玩家種子]   全新玩家從第 1 關一路打到第 10 關：真的滑鼠或觸控、正常速度、正常血量，只從 #debug 讀狀態
+//   campaign <touch|mouse> [自動玩家種子]  （SKILL=普通 可換程度） 全新玩家從第 1 關一路打到第 10 關：真的滑鼠或觸控、正常速度、正常血量，只從 #debug 讀狀態
 //   levels-fit                              十關在各種螢幕大小下，資訊、按鈕、提示都不蓋到場地
 //   trial <正式版.html>                      正式版和這一版放在同一個網域，存檔互不影響
 import { createServer } from 'node:http';
@@ -27,7 +27,8 @@ const read = (p: Page) => p.evaluate(() => {
 interface Played { win: boolean; why: string; time: number; hurts: number; stars: string; picks: number }
 /** 用真的輸入玩一關到結算。snap 是要截圖的遊戲時間 */
 async function play(p: Page, cdp: CDPSession, touchMode: boolean, seed: number, snap?: { at: number; name: string }): Promise<Played> {
-  const bot = pilotBot(seed, ...SKILL.熟練);
+  const [react, wobble] = SKILL[(process.env.SKILL ?? '熟練') as keyof typeof SKILL];
+  const bot = pilotBot(seed, react, wobble);
   const touch = (type: string, touchPoints: Pt[]) => cdp.send('Input.dispatchTouchEvent', { type: type as 'touchStart', touchPoints });
   let down = false;
   let last: Pt = { x: 0, y: 0, id: 1 };
@@ -222,6 +223,21 @@ async function fit(): Promise<void> {
       }
       check(`關卡版面 ${tag}`, bad.length === 0 && hints === 10, { 看到提示的關卡: hints, 場地縮放: +scale.toFixed(3), bad: bad.slice(0, 12) });
       if ('isMobile' in view) {
+        // 無盡模式：分數到百萬、連擊三位數，也不能伸到按鈕或波次下面
+        await p.evaluate(() => (document.getElementById('start') as HTMLElement).click());
+        const crowd: string[] = [];
+        for (const [score, combo] of [[123456, 24], [1234567, 128]] as const) {
+          await p.evaluate(([a, b]) => { const w = (window as G).__recoil.world; Object.assign(w, { score: a, combo: b, comboT: 2.6 }); w.player.invuln = 9; }, [score, combo] as const);
+          await p.waitForTimeout(120);
+          crowd.push(...await p.evaluate(() => {
+            const list = ['score', 'mult', 'combo-n', 'mute', 'pause', 'wave-name'].map((id) => { const e = document.getElementById(id)!; const q = document.createRange(); q.selectNodeContents(e); return { id, b: e.tagName === 'BUTTON' ? e.getBoundingClientRect() : q.getBoundingClientRect() }; });
+            const out: string[] = [];
+            for (const [i, m] of list.entries()) for (const n of list.slice(i + 1)) if (n.id !== 'combo-n' || m.id !== 'mult') if (m.b.left < n.b.right && m.b.right > n.b.left && m.b.top < n.b.bottom && m.b.bottom > n.b.top) out.push(`${m.id}/${n.id}`);
+            return out;
+          }));
+          await shot(p, `fit-${tag.replace(/[^\d×]/g, '')}-endless-${combo}`);
+        }
+        check(`無盡模式的分數和連擊沒被蓋到 ${tag}`, crowd.length === 0, crowd);
         // 開始前：每一關的目標都在一行內
         const wrap: string[] = [];
         for (const l of LEVELS) {
@@ -268,6 +284,19 @@ async function trial(official: string): Promise<void> {
     await p.click('#daily .to-title');
     return { title, mute, ships, daily };
   };
+  /** 給定分數，這一局馬上結束。這時剛好出卡就先選完 */
+  const end = async (score: number) => {
+    for (let i = 0; i < 30 && (await state(p)).phase !== 'results'; i++) {
+      if ((await state(p)).phase === 'picking') {
+        await p.waitForTimeout(700);
+        await p.keyboard.press('1');
+      } else await p.evaluate((n) => { const w = (window as G).__recoil.world; if (w.over) return; w.score = n; w.player.hp = 1; w.player.invuln = 0; w.zones.push({ x: w.player.x, y: w.player.y, r: 400, t: 0.02, dur: 1 }); }, score);
+      await p.waitForTimeout(300);
+    }
+    await phaseIs(p, 'results', 3000);
+    await p.waitForTimeout(400);
+    await p.click('#results .to-title');
+  };
   const endless = async (waves: number, score: number) => {
     await p.click('#start');
     await phaseIs(p, 'playing');
@@ -293,20 +322,14 @@ async function trial(official: string): Promise<void> {
       }
       await p.mouse.up();
     }
-    await p.evaluate((n) => { const w = (window as G).__recoil.world; w.score = n; w.player.hp = 1; w.player.invuln = 0; w.zones.push({ x: w.player.x, y: w.player.y, r: 400, t: 0.05, dur: 1 }); }, score);
-    await phaseIs(p, 'results');
-    await p.waitForTimeout(400);
-    await p.click('#results .to-title');
+    await end(score);
   };
   const dailyRun = async (score: number) => {
     await p.click('#to-daily');
     await p.click('#d-start');
     await phaseIs(p, 'playing');
     await p.waitForTimeout(300);
-    await p.evaluate((n) => { const w = (window as G).__recoil.world; w.score = n; w.player.hp = 1; w.player.invuln = 0; w.zones.push({ x: w.player.x, y: w.player.y, r: 400, t: 0.05, dur: 1 }); }, score);
-    await phaseIs(p, 'results');
-    await p.waitForTimeout(400);
-    await p.click('#results .to-title');
+    await end(score);
   };
 
   // 1. 用正式版自己的存檔流程產生一份真的存檔
@@ -314,7 +337,7 @@ async function trial(official: string): Promise<void> {
   await dailyRun(8765);
   await dailyRun(4321);
   await p.click('#to-ships');
-  await p.click('[data-ship="flare"]');
+  await p.click('.ship-card[data-ship="flare"]');
   await p.keyboard.press('m');
   const a = await seen();
   const raw = await keys();
@@ -346,7 +369,7 @@ async function trial(official: string): Promise<void> {
   await dailyRun(77777);
   await p.keyboard.press('m');
   await p.click('#to-ships');
-  await p.click('[data-ship="puck"]');
+  await p.click('.ship-card[data-ship="puck"]');
   const mine = await saved(p);
   check('試玩版的紀錄另外存', mine.best[3] === 99999 && mine.best[2] === 43210 && Object.keys(mine.levels).length === 3 && mine.ship === 'puck', { best: mine.best, ship: mine.ship });
   const between = await keys();
@@ -363,7 +386,7 @@ async function trial(official: string): Promise<void> {
   // 4. 再開試玩版：兩邊的新紀錄都在
   await go('/batch1/');
   await p.click('#to-ships');
-  await p.click('[data-ship="comet"]');
+  await p.click('.ship-card[data-ship="comet"]');
   const d = await saved(p);
   const today = Object.keys(d.days)[0]!;
   check('之後在正式版打的新紀錄會併進來，試玩版自己的不變', d.best[2] === 54321 && d.best[3] === 99999 && d.days[today].best[2] === 9000 && d.days[today].best[3] === 77777 && Object.keys(d.levels).length === 3, { best: d.best, 每日: d.days[today] });

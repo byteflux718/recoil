@@ -431,10 +431,10 @@ let pressedCard = -1;
 
 function openPick(): void {
   controls.dropHeavy();
-  const g = growthOf(world);
+  const g = growthOf(world)!;
   // 一次升好幾級時一級一級選
-  el.pickH.innerHTML = g ? `<span class="lv-up">升到 ${g.level - g.pending + 1} 級！</span>選一張強化${g.pending > 1 ? `（還有 ${g.pending - 1} 張）` : ''}` : `撐過第 ${world.wave} 波，選一張強化`;
-  if (g) sound.levelUp();
+  el.pickH.innerHTML = `<span class="lv-up">升到 ${g.level - g.pending + 1} 級！</span>選一張強化${g.pending > 1 ? `（還有 ${g.pending - 1} 張）` : ''}`;
+  sound.levelUp();
   el.cards.innerHTML = cardsHtml(world.offer!, world.upgrades, world.ship);
   el.cards.classList.remove('armed');
   pressedCard = -1;
@@ -611,7 +611,7 @@ function updateGrowth(): void {
 /** 關卡專用：目標、三顆星、子彈數 */
 function updateLevel(s: LevelStatus): void {
   const { goal, ammo, cargo } = s;
-  const text = cargo ? `${goal.text}　耐久 ${cargo.hp}/${cargo.maxHp}` : goal.text;
+  const text = cargo ? `${goal.text}\n耐久 ${cargo.hp}/${cargo.maxHp}` : goal.text;
   if (shown.goal !== text) el.waveName.textContent = shown.goal = text;
   const boss = goal.kind === 'boss';
   // 頭目關的條是頭目剩下的血，其他是完成了多少

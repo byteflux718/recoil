@@ -516,15 +516,18 @@ input[type='range'].off { opacity: 0.45; }
   body[data-run='level'] #hull i { width: 21px; }
   body[data-run='level'] #xp .bar { width: 90px; }
 }
+/* 直向：倍率和連擊數分兩行，分數到百萬也不會伸到靜音鈕下面 */
+@media (max-width: 900px) and (orientation: portrait) {
+  .combo-line { flex-direction: column; gap: 1px; }
+  #combo-n { font-size: 14px; line-height: 1; }
+  #combo .bar { margin-top: 4px; }
+  #wave { left: auto; right: calc(var(--safe-r) + 130px); width: 170px; margin: 0; }
+}
 @media (max-width: 520px) {
   #hud { gap: 14px; left: calc(var(--safe-l) + 18px); }
   #score, #mult { font-size: 28px; }
   #hull i { width: 19px; }
-  /* 倍率和連擊數分兩行，分數到百萬也不會伸到靜音鈕下面 */
   #combo { min-width: 66px; }
-  .combo-line { flex-direction: column; gap: 1px; }
-  #combo-n { font-size: 14px; line-height: 1; }
-  #combo .bar { margin-top: 4px; }
   .stats { display: grid; grid-template-columns: repeat(3, auto); gap: 12px 22px; padding: 12px 18px 18px; }
   #build { max-width: 200px; margin-top: 9px; }
   /* 上排放不下，波次移到第二排右側 */
@@ -593,12 +596,15 @@ body.tall-level #build svg { width: 26px; height: 26px; }
 body.tall-level #wave, body.tall-level #wave.boss { left: calc(var(--safe-l) + 150px); right: calc(var(--safe-r) + 120px); top: calc(var(--safe-t) + 8px); width: auto; margin: 0; font-size: 16px; line-height: 1.2; }
 /* 護送關多了耐久，要兩行 */
 body.tall-level #wave.two { font-size: 14px; line-height: 1.1; }
+body.tall-level #wave.two #wave-name { white-space: pre-line; }
 body.tall-level #wave.two .bar { margin-top: 2px; }
 body.roomy.touch #coach.low { height: 21px; }
 body.roomy.touch:not(.no-heavy) #coach.low { left: 12px; right: calc(var(--safe-r) + 82px); height: 56px; }
 body.roomy.touch[data-phase='playing'] #heavy { right: calc(var(--safe-r) + 12px); bottom: calc(var(--safe-b) + 5px); width: 60px; height: 60px; font-size: 15px; box-shadow: 0 0 0 3px var(--out); }
 body.roomy #heavy span { width: 50px; height: 50px; border-width: 3px; }
 @media (max-width: 350px) {
+  #score, #mult { font-size: 24px; }
+  #xp .bar { width: 64px; }
   body.tall-level #xp .bar { width: 54px; }
   body.tall-level #hull i { width: 13px; }
   body.tall-level #tools { right: 6px; gap: 4px; }

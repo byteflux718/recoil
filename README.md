@@ -68,7 +68,8 @@
 
 - 音樂、音效、手機震動、畫面震動都能分開關，音樂和音效可以調音量。iPhone 和 iPad 的瀏覽器不支援震動。
 - 進度只存在這個瀏覽器裡。設定裡可以複製備份碼，在別的裝置貼上還原；還原前會先列出兩邊的進度讓你確認。
-- 規則改版後，舊規則的最佳分數照樣留著，但和新的分開顯示。
+- 規則改版後，舊規則的最佳分數照樣留著，但和新的分開顯示。成績圖和分享文字會寫是第幾版規則。
+- 新舊版可以放在同一個網域：新版不改舊版的存檔，之後在舊版打出的紀錄也會併進新版。
 
 ### 頭目「奇點」
 
@@ -88,9 +89,11 @@ npm run build      # 產生單一檔案 dist/index.html
 npm test           # 規則測試
 npm run typecheck
 npm run balance -- desktop   # 自動玩家跑很多局，另有 mobile、cards（比較強化）、ships（比較飛船）、daily（每日挑戰）
-npm run e2e -- desktop   # 用真的瀏覽器操作一遍，另有 mobile、boss、perf、daily、share、ships，hints（提示位置）、feel（冰壺與重錘），first（第一次開啟和舊存檔）、levels、levels-look（關卡流程和版面）、settings、backup（設定和備份），以及不快轉的完整一局 `full touch puck`；要先 build
+npm run e2e -- desktop   # 用真的瀏覽器操作一遍，另有 mobile、boss、perf、daily、share、ships，hints（提示位置）、feel（冰壺與重錘），first（第一次開啟和舊存檔）、levels、levels-look（關卡流程和版面）、settings、backup（設定和備份）、levels-fit（十關在各種螢幕大小的版面）、trial 舊版.html（新舊版放在同一個網域時存檔互不影響），以及不快轉的完整一局 `full touch puck` 和從第 1 關打到第 10 關 `campaign touch`；要先 build
 node scripts/soundcheck.ts sfx 舊版.html   # 每個音效蓋不蓋得過連射，可以和舊版比
 node scripts/soundcheck.ts music          # 把三首音樂和一局混音錄成 WAV，檢查接縫、破音和響度
+node scripts/soundcheck.ts levels         # 照操作紀錄打每一關，連音效和音樂錄下來
+node scripts/levelperf.ts phone           # 第 8、9、10 關每秒畫幾張，和無盡模式比；另有 desktop
 node scripts/feel.ts      # 量每艘船的開局手感：加速、撞牆、停下要多久
 node scripts/growth.ts    # 量無盡模式一局升幾級、什麼時候升
 node scripts/levels.ts    # 量每一關的過關率；其他關卡工具見 docs/LEVELS.md
