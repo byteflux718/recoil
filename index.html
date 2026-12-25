@@ -15,12 +15,18 @@
       <div class="score-box">
         <div id="score">0</div>
         <div id="hull"></div>
+        <div id="build"></div>
       </div>
       <div id="combo">
         <div class="combo-line"><b id="mult">×1</b><span id="combo-n"></span></div>
         <div class="bar"><i id="combo-bar"></i></div>
       </div>
     </div>
+    <div id="wave" aria-hidden="true">
+      <span id="wave-name"></span>
+      <div class="bar"><i id="wave-bar"></i></div>
+    </div>
+    <div id="banner" role="status"><b></b><span></span></div>
     <p id="coach" aria-live="polite"></p>
     <div id="stick" aria-hidden="true"><i></i></div>
     <button id="heavy" type="button" tabindex="-1" aria-label="蓄力重擊"><span>重擊</span></button>
@@ -54,6 +60,12 @@
       </footer>
     </main>
 
+    <section id="pick" class="screen panel" role="dialog" aria-modal="true" aria-labelledby="pick-h">
+      <h2 id="pick-h"></h2>
+      <div id="cards"></div>
+      <p class="mouse-only small">點選，或按 1、2、3</p>
+    </section>
+
     <section id="paused" class="screen panel" role="dialog" aria-modal="true" aria-labelledby="paused-h">
       <h2 id="paused-h">暫停</h2>
       <button id="resume" class="primary" type="button">繼續</button>
@@ -67,9 +79,12 @@
       <p id="r-record"></p>
       <dl class="stats">
         <div><dt>最高分</dt><dd id="r-best"></dd></div>
+        <div><dt>到達</dt><dd id="r-wave"></dd></div>
         <div><dt>最高連擊</dt><dd id="r-combo"></dd></div>
         <div><dt>存活時間</dt><dd id="r-time"></dd></div>
+        <div><dt>頭目</dt><dd id="r-boss"></dd></div>
       </dl>
+      <div id="r-build"></div>
       <button id="again" class="primary" type="button">再來一局</button>
       <p class="mouse-only small">空白鍵或 R 也可以</p>
     </section>

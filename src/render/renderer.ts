@@ -1,6 +1,6 @@
-import { HEAVY, SHIP, SPAWN, SPLITTER, GUNNER } from '../sim/config.ts';
+import { HEAVY, SHIP, SPAWN, SPLITTER, GUNNER, BOSS } from '../sim/config.ts';
 import { clamp, lerp } from '../sim/rules.ts';
-import type { Enemy, World } from '../sim/world.ts';
+import type { Enemy, World } from '../sim/types.ts';
 import type { Effects } from './effects.ts';
 import { COLOR, ENEMY_COLOR } from './palette.ts';
 
@@ -106,12 +106,15 @@ export class Renderer {
     this.drawDanger(world, fx, o);
     this.drawWalls(world, fx);
     this.drawTrail(fx);
+    this.drawFlames(world, o);
+    this.drawZones(world);
     this.drawShards(world, o);
     this.drawWarnings(world, o);
     this.drawTelegraphs(world, o);
     this.drawParticles(fx);
     this.drawShots(world, o);
-    for (const e of world.enemies) this.drawEnemy(e, o);
+    for (const e of world.enemies) if (e.boss) this.drawBoss(e, o, fx);
+    for (const e of world.enemies) if (!e.boss) this.drawEnemy(e, o);
     this.drawEnemyShots(world, o);
     if (fx.shipVisible) this.drawShip(world, fx, o);
     this.drawRings(fx);
@@ -219,7 +222,7 @@ export class Renderer {
   private drawTelegraphs(world: World, o: FrameOptions): void {
     const { ctx } = this;
     for (const e of world.enemies) {
-      if (e.state !== 'aim') continue;
+      if (e.state !== 'aim' || e.boss) continue;
       const x = lerp(e.px, e.x, o.alpha);
       const y = lerp(e.py, e.y, o.alpha);
       ctx.save();
@@ -299,22 +302,26 @@ export class Renderer {
 
   private drawShots(world: World, o: FrameOptions): void {
     const { ctx } = this;
-    ctx.beginPath();
-    for (const s of world.shots) {
-      if (s.heavy) continue;
-      const x = lerp(s.px, s.x, o.alpha);
-      const y = lerp(s.py, s.y, o.alpha);
-      ctx.moveTo(x, y);
-      ctx.lineTo(x - s.vx * 0.021, y - s.vy * 0.021);
+    for (const homing of [false, true]) {
+      ctx.beginPath();
+      let thick = 1;
+      for (const s of world.shots) {
+        if (s.heavy || s.homing !== homing) continue;
+        const x = lerp(s.px, s.x, o.alpha);
+        const y = lerp(s.py, s.y, o.alpha);
+        ctx.moveTo(x, y);
+        ctx.lineTo(x - s.vx * 0.021, y - s.vy * 0.021);
+        thick = s.r / 5;
+      }
+      ctx.strokeStyle = homing ? COLOR.shard : COLOR.ship;
+      ctx.globalAlpha = 0.35;
+      ctx.lineWidth = 9 * thick;
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+      ctx.strokeStyle = homing ? '#e2fff0' : '#e6fdff';
+      ctx.lineWidth = 3 * thick;
+      ctx.stroke();
     }
-    ctx.strokeStyle = COLOR.ship;
-    ctx.globalAlpha = 0.35;
-    ctx.lineWidth = 9;
-    ctx.stroke();
-    ctx.globalAlpha = 1;
-    ctx.strokeStyle = '#e6fdff';
-    ctx.lineWidth = 3;
-    ctx.stroke();
     for (const s of world.shots) {
       if (!s.heavy) continue;
       const x = lerp(s.px, s.x, o.alpha);
@@ -337,6 +344,127 @@ export class Renderer {
       ctx.arc(0, 0, s.r * 0.72, 0, TAU);
       ctx.fill();
       ctx.restore();
+    }
+  }
+
+  /** 自己留下的火和地雷 */
+  private drawFlames(world: World, o: FrameOptions): void {
+    const { ctx } = this;
+    ctx.globalCompositeOperation = 'lighter';
+    for (const f of world.flames) {
+      const k = f.life / world.gun.flameLife;
+      this.glow(COLOR.flame, f.x, f.y, 14 + 14 * k, 0.75 * k);
+    }
+    ctx.globalCompositeOperation = 'source-over';
+    for (const m of world.mines) {
+      ctx.strokeStyle = COLOR.flame;
+      ctx.globalAlpha = 0.35;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(m.x, m.y, world.gun.mineR, 0, TAU);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+      this.glow(COLOR.flame, m.x, m.y, 30, 1);
+      ctx.fillStyle = Math.sin(o.time * 30) > 0 ? '#ffffff' : COLOR.flame;
+      ctx.beginPath();
+      ctx.arc(m.x, m.y, 8, 0, TAU);
+      ctx.fill();
+    }
+  }
+
+  /** 爆炸預告：外圈是範圍，裡面填滿時引爆 */
+  private danger(x: number, y: number, r: number, k: number): void {
+    const { ctx } = this;
+    ctx.fillStyle = ctx.strokeStyle = COLOR.threat;
+    ctx.globalAlpha = 0.1;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, TAU);
+    ctx.fill();
+    ctx.globalAlpha = 0.16;
+    ctx.beginPath();
+    ctx.arc(x, y, r * clamp(k, 0, 1), 0, TAU);
+    ctx.fill();
+    ctx.globalAlpha = 0.85;
+    ctx.lineWidth = 2.5;
+    ctx.setLineDash([12, 8]);
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, TAU);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.globalAlpha = 1;
+  }
+
+  private drawZones(world: World): void {
+    for (const z of world.zones) this.danger(z.x, z.y, z.r, 1 - z.t / z.dur);
+    const e = world.boss;
+    if (e?.boss?.mode === 'inhale') this.danger(e.x, e.y, BOSS.inhaleR, 1 - e.boss.t / e.boss.dur);
+  }
+
+  private drawBoss(e: Enemy, o: FrameOptions, fx: Effects): void {
+    const { ctx } = this;
+    const b = e.boss!;
+    const color = ENEMY_COLOR.boss;
+    const x = lerp(e.px, e.x, o.alpha);
+    const y = lerp(e.py, e.y, o.alpha);
+    const grow = b.mode === 'intro' ? clamp(1 - b.t / b.dur, 0.02, 1) ** 2 : 1;
+    const beat = b.mode === 'inhale' ? 1 - 0.08 * Math.sin(o.time * 22) : 1 + 0.03 * Math.sin(o.time * 4);
+    const r = e.r * grow * beat;
+    this.glow(color, x, y, r * 4.2, b.rage ? 1 : 0.7);
+
+    // 吸積盤：三層反向旋轉的弧
+    ctx.strokeStyle = color;
+    for (let i = 0; i < 3; i++) {
+      const spin = e.angle * (i % 2 ? -1.5 : 1.8) + i;
+      ctx.lineWidth = (5 - i) * grow;
+      ctx.globalAlpha = 0.9 - i * 0.25;
+      for (let k = 0; k < 3; k++) {
+        ctx.beginPath();
+        ctx.arc(x, y, r * (1.18 + i * 0.24), spin + (k * TAU) / 3, spin + (k * TAU) / 3 + 1.3 - i * 0.25);
+        ctx.stroke();
+      }
+    }
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = e.flash > 0 && !fx.reduced ? '#5a2a55' : '#030408';
+    ctx.strokeStyle = e.flash > 0 ? '#ffffff' : color;
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, TAU);
+    ctx.fill();
+    ctx.stroke();
+    if (b.rage) {
+      // 低血量：核心裂開
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      for (let k = 0; k < 5; k++) {
+        const a = e.angle * 0.6 + (k * TAU) / 5;
+        ctx.moveTo(x + Math.cos(a) * r * 0.25, y + Math.sin(a) * r * 0.25);
+        ctx.lineTo(x + Math.cos(a + 0.35) * r * 0.6, y + Math.sin(a + 0.35) * r * 0.6);
+        ctx.lineTo(x + Math.cos(a) * r * 0.95, y + Math.sin(a) * r * 0.95);
+      }
+      ctx.stroke();
+    }
+
+    if (b.mode === 'ring') {
+      // 紅弧是會射出子彈的方向，留空的缺口是安全方向
+      const k = clamp(1 - b.t / b.dur, 0, 1);
+      const half = BOSS.ringGap / 2;
+      const rr = r + 30 + 14 * (1 - k);
+      ctx.strokeStyle = COLOR.threat;
+      ctx.globalAlpha = 0.35 + 0.65 * k;
+      ctx.lineWidth = 4 + 5 * k;
+      ctx.beginPath();
+      ctx.arc(x, y, rr, b.gap + half, b.gap - half + TAU);
+      ctx.stroke();
+      ctx.strokeStyle = COLOR.shard;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      for (const a of [b.gap - half, b.gap + half]) {
+        ctx.moveTo(x + Math.cos(a) * (rr - 6), y + Math.sin(a) * (rr - 6));
+        ctx.lineTo(x + Math.cos(a) * (rr + 80), y + Math.sin(a) * (rr + 80));
+      }
+      ctx.stroke();
+      ctx.globalAlpha = 1;
     }
   }
 
@@ -440,7 +568,7 @@ export class Renderer {
 
     // 重擊的冷卻環：滿一圈就能用；蓄力時變成往內收的白圈
     if (!world.demo) {
-      const ready = 1 - p.heavyCd / HEAVY.cooldown;
+      const ready = 1 - p.heavyCd / Math.max(HEAVY.cooldown, world.gun.heavyCd);
       ctx.lineWidth = 2.5;
       ctx.strokeStyle = ready >= 1 ? COLOR.ship : '#6b83b8';
       ctx.globalAlpha = ready >= 1 ? 0.55 : 0.75;

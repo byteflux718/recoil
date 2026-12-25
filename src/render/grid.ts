@@ -35,6 +35,11 @@ export class Grid {
     }
   }
 
+  /** 每個畫面呼叫：網格持續往頭目陷下去 */
+  pull(x: number, y: number, radius: number, force: number): void {
+    this.push(x, y, radius, -force);
+  }
+
   update(dt: number): void {
     const { d, cols, rows } = this;
     const damp = Math.exp(-5.5 * dt);

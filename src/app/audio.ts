@@ -1,4 +1,4 @@
-import type { GameEvent } from '../sim/world.ts';
+import type { GameEvent } from '../sim/types.ts';
 
 interface Tone {
   type?: OscillatorType; from: number; to?: number; dur: number; gain: number; delay?: number;
@@ -171,6 +171,50 @@ export class Sound {
         this.tone({ type: 'sawtooth', from: 260, to: 55, dur: 0.38, gain: 0.45 });
         this.noise({ from: 1200, to: 120, dur: 0.3, gain: 0.6, type: 'lowpass' });
         break;
+      case 'waveClear':
+        this.wave();
+        break;
+      case 'zone':
+        if (this.ok('zone', 0.1)) this.tone({ type: 'square', from: 720, to: 700, dur: 0.12, gain: 0.07 });
+        break;
+      case 'blast':
+        if (!this.ok('blast', 0.06)) return;
+        this.tone({ type: 'sine', from: 160, to: 30, dur: 0.35, gain: 0.6 });
+        this.noise({ from: 2200, to: 120, dur: 0.32, gain: 0.45, type: 'lowpass' });
+        break;
+      case 'ram':
+        if (!this.ok('ram', 0.05)) return;
+        this.tone({ type: 'square', from: 240, to: 60, dur: 0.14, gain: 0.3 });
+        this.noise({ from: 3000, to: 600, dur: 0.1, gain: 0.35 });
+        break;
+      case 'selfPush':
+        if (this.ok('self', 0.05)) this.tone({ type: 'sine', from: 300, to: 620, dur: 0.08, gain: 0.16 });
+        break;
+      case 'bossIntro':
+        if (!this.ok('intro', 1)) return;
+        this.tone({ type: 'sawtooth', from: 38, to: 92, dur: 1.9, gain: 0.35 });
+        this.tone({ type: 'sine', from: 30, to: 60, dur: 1.9, gain: 0.6 });
+        break;
+      case 'bossTell':
+        if (!this.ok('tell', 0.2)) return;
+        if (e.mode === 'inhale') this.noise({ from: 200, to: 1600, dur: 2.4, gain: 0.3, q: 3 });
+        else this.tone({ type: 'sawtooth', from: 180, to: 360, dur: 0.5, gain: 0.14 });
+        break;
+      case 'bossRing':
+        if (!this.ok('ring', 0.1)) return;
+        this.tone({ type: 'sawtooth', from: 500, to: 90, dur: 0.3, gain: 0.25 });
+        break;
+      case 'bossRage':
+        if (!this.ok('rage', 0.5)) return;
+        this.tone({ type: 'sawtooth', from: 90, to: 260, dur: 0.7, gain: 0.35 });
+        this.noise({ from: 300, to: 3000, dur: 0.6, gain: 0.3 });
+        break;
+      case 'bossDown':
+        if (!this.ok('down', 0.5)) return;
+        this.tone({ type: 'sine', from: 200, to: 24, dur: 1.5, gain: 0.8 });
+        this.noise({ from: 5000, to: 80, dur: 1.4, gain: 0.6, type: 'lowpass' });
+        for (let i = 0; i < 6; i++) this.tone({ type: 'triangle', from: note(i, 330), dur: 0.4, gain: 0.16, delay: 0.25 + i * 0.09 });
+        break;
       case 'death':
         if (!this.ok('death', 0.1)) return;
         this.tone({ type: 'sawtooth', from: 440, to: 28, dur: 1.1, gain: 0.4 });
@@ -178,6 +222,11 @@ export class Sound {
         this.noise({ from: 4000, to: 80, dur: 1.1, gain: 0.7, type: 'lowpass' });
         break;
     }
+  }
+
+  wave(): void {
+    if (!this.ok('wave', 0.2)) return;
+    for (let i = 0; i < 3; i++) this.tone({ type: 'triangle', from: note(i * 2, 392), dur: 0.16, gain: 0.16, delay: i * 0.06 });
   }
 
   ui(): void {

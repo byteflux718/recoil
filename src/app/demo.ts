@@ -1,5 +1,7 @@
 import { GUN } from '../sim/config.ts';
-import { addEnemy, createWorld, type Input, type World } from '../sim/world.ts';
+import { addEnemy } from '../sim/combat.ts';
+import type { Input, World } from '../sim/types.ts';
+import { createWorld } from '../sim/world.ts';
 
 export interface Rect {
   x: number; y: number; w: number; h: number;

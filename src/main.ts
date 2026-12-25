@@ -1,15 +1,19 @@
 import './style.css';
 import { Sound } from './app/audio.ts';
 import { Demo, type Rect } from './app/demo.ts';
+import { buildHtml, cardsHtml } from './app/cards.ts';
 import { Controls } from './app/input.ts';
 import { load, loadBest, save } from './app/storage.ts';
 import { Effects } from './render/effects.ts';
 import { Renderer } from './render/renderer.ts';
-import { COMBO, HEAVY, SHIP, STEP } from './sim/config.ts';
+import { COMBO, STEP } from './sim/config.ts';
 import { clamp, multiplier } from './sim/rules.ts';
-import { createWorld, resizeWorld, step, type World } from './sim/world.ts';
+import type { World } from './sim/types.ts';
+import { loadout } from './sim/upgrades.ts';
+import { choose, waveLength } from './sim/waves.ts';
+import { createWorld, resizeWorld, step } from './sim/world.ts';
 
-type Phase = 'title' | 'playing' | 'paused' | 'dying' | 'results';
+type Phase = 'title' | 'playing' | 'picking' | 'paused' | 'dying' | 'results';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const el = {
@@ -17,7 +21,9 @@ const el = {
   mult: $('mult'), comboN: $('combo-n'), comboBar: $('combo-bar'), coach: $('coach'), stick: $('stick'),
   heavy: $('heavy'), mute: $('mute'), pause: $('pause'), start: $('start'), resume: $('resume'),
   restart: $('restart'), again: $('again'), logo: $('logo'), stage: $('stage'), titleBest: $('title-best'),
-  rScore: $('r-score'), rRecord: $('r-record'), rBest: $('r-best'), rCombo: $('r-combo'), rTime: $('r-time'),
+  rScore: $('r-score'), rRecord: $('r-record'), rBest: $('r-best'), rCombo: $('r-combo'), rTime: $('r-time'), rWave: $('r-wave'), rBoss: $('r-boss'), rBuild: $('r-build'),
+  build: $('build'), wave: $('wave'), waveName: $('wave-name'), waveBar: $('wave-bar'), banner: $('banner'),
+  pick: $('pick'), pickH: $('pick-h'), cards: $('cards'),
 };
 const params = new URLSearchParams(location.hash.slice(1));
 
@@ -38,6 +44,9 @@ let lastFrame = 0;
 let phaseT = 0;
 let logoKick = 0;
 let slowFrames = 0;
+/** 擊破頭目後的慢動作剩餘秒數 */
+let slow = 0;
+let bannerT = 0;
 
 // ---------- 階段切換 ----------
 
@@ -62,8 +71,9 @@ function startGame(): void {
   fx.reset(world.w, world.h);
   acc = 0;
   controls.release();
-  shown.score = -1;
-  shown.hp = -1;
+  shown.score = shown.hp = shown.maxHp = shown.combo = shown.picks = shown.wave = -1;
+  slow = bannerT = 0;
+  el.banner.classList.remove('show');
   setPhase('playing');
   sound.unlock();
   sound.ui();
@@ -85,6 +95,53 @@ function resumeGame(): void {
   el.resume.blur();
 }
 
+// ---------- 三選一 ----------
+
+/** 卡片出現後多久才能選（秒）。滑鼠和觸控較久，因為玩家通常正按著開火 */
+const ARM_KEY = 0.25;
+const ARM_POINTER = 0.5;
+let pressedCard = -1;
+
+function openPick(): void {
+  controls.dropHeavy();
+  el.pickH.textContent = `撐過第 ${world.wave} 波，選一張強化`;
+  el.cards.innerHTML = cardsHtml(world.offer!, world.upgrades);
+  el.cards.classList.remove('armed');
+  pressedCard = -1;
+  setPhase('picking');
+}
+
+function pick(i: number): void {
+  if (phase !== 'picking' || !choose(world, i)) return;
+  sound.ui();
+  setPhase('playing');
+}
+
+const cardIndex = (e: Event) => Number((e.target as Element).closest<HTMLElement>('.card')?.dataset.i ?? -1);
+
+// 必須是「卡片能選之後才按下」的那一次點擊；開火時按著的滑鼠放開不算
+el.cards.addEventListener('pointerdown', (e) => {
+  pressedCard = phaseT >= ARM_POINTER ? cardIndex(e) : -1;
+});
+el.cards.addEventListener('click', (e) => {
+  const i = cardIndex(e);
+  // detail 是 0 代表用鍵盤按下按鈕
+  if (e.detail === 0 ? phaseT < ARM_KEY : i !== pressedCard) return;
+  if (!controls.touch) controls.point(e.clientX, e.clientY);
+  pick(i);
+});
+el.pick.addEventListener('pointermove', (e) => {
+  if (e.pointerType === 'mouse') controls.point(e.clientX, e.clientY);
+});
+
+function banner(title: string, sub = '', seconds = 1.3, boss = false): void {
+  el.banner.children[0]!.textContent = title;
+  el.banner.children[1]!.textContent = sub;
+  el.banner.classList.toggle('boss', boss);
+  el.banner.classList.add('show');
+  bannerT = seconds;
+}
+
 function showResults(): void {
   const record = world.score > best;
   if (record) {
@@ -98,6 +155,9 @@ function showResults(): void {
   el.rCombo.textContent = String(world.maxCombo);
   const s = Math.floor(world.t);
   el.rTime.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  el.rWave.textContent = `第 ${world.wave} 波`;
+  el.rBoss.textContent = world.bossesDown > 0 ? `擊破 ${world.bossesDown}` : world.boss ? '未擊破' : '沒遇到';
+  el.rBuild.innerHTML = buildHtml(world.upgrades, true);
   setPhase('results');
 }
 
@@ -129,15 +189,16 @@ function resize(): void {
 
 // ---------- 介面更新 ----------
 
-const shown = { score: -1, hp: -1, combo: -1 };
+const shown = { score: -1, hp: -1, maxHp: -1, combo: -1, picks: -1, wave: -1 };
 
 function updateHud(): void {
   const p = world.player;
   if (shown.score !== world.score) el.score.textContent = fmt.format((shown.score = world.score));
-  if (shown.hp !== p.hp) {
+  if (shown.hp !== p.hp || shown.maxHp !== p.maxHp) {
     shown.hp = p.hp;
+    shown.maxHp = p.maxHp;
     el.hull.replaceChildren(
-      ...Array.from({ length: SHIP.hp }, (_, i) => {
+      ...Array.from({ length: p.maxHp }, (_, i) => {
         const pip = document.createElement('i');
         if (i >= p.hp) pip.className = 'lost';
         return pip;
@@ -154,10 +215,25 @@ function updateHud(): void {
     }
   }
   el.comboBar.style.transform = `scaleX(${clamp(world.comboT / COMBO.window, 0, 1)})`;
+  if (shown.picks !== world.picked.length) {
+    shown.picks = world.picked.length;
+    el.build.innerHTML = buildHtml(world.upgrades);
+  }
+  const boss = world.boss;
+  const wave = boss ? -2 : world.wave;
+  if (shown.wave !== wave) {
+    shown.wave = wave;
+    el.waveName.textContent = boss ? '奇點' : `第 ${world.wave} 波`;
+    el.wave.classList.toggle('boss', boss !== null);
+  }
+  let left = world.phase === 'fight' ? world.waveT / waveLength(world.wave) : 0;
+  // 登場時血條從零充滿
+  if (boss?.boss) left = boss.boss.mode === 'intro' ? 1 - boss.boss.t / boss.boss.dur : boss.hp / boss.boss.maxHp;
+  el.waveBar.style.transform = `scaleX(${clamp(left, 0, 1)})`;
   // 船飛到資訊下面時讓開
-  el.hud.classList.toggle('faded', p.y * renderer.scale < 105 && p.x * renderer.scale < 380);
+  el.hud.classList.toggle('faded', p.y * renderer.scale < 135 && p.x * renderer.scale < 380);
 
-  const heavyK = 1 - p.heavyCd / HEAVY.cooldown;
+  const heavyK = 1 - p.heavyCd / world.gun.heavyCd;
   el.heavy.style.setProperty('--k', heavyK.toFixed(3));
   el.heavy.classList.toggle('ready', heavyK >= 1);
   el.heavy.classList.toggle('down', p.charging);
@@ -191,6 +267,7 @@ function updateCoach(): void {
 const frames: { gap: number; sim: number; draw: number }[] = [];
 
 function timeScale(): number {
+  if (slow > 0) return 0.3;
   if (phase === 'dying') return 0.3;
   // 開始和從暫停回來時緩緩加速，讓玩家有時間接手
   if (phase === 'playing') return clamp(0.25 + phaseT * 1.6, 0, 1);
@@ -210,13 +287,29 @@ function advance(dt: number): void {
     step(world, input, STEP);
     if (!demo) controls.consumed();
     fx.consume(world.events);
+    if (!demo) announce();
     if (!demo) sound.consume(world.events);
     else for (const e of world.events) if (e.type === 'shot') logoKick -= Math.cos(e.aim) * 9;
     if (world.over && phase === 'playing') {
       save('plays', String((Number(load('plays')) || 0) + 1));
       setPhase('dying');
     }
+    if (world.offer) {
+      openPick();
+      break;
+    }
     if (fx.hitstop > 0) break;
+  }
+}
+
+function announce(): void {
+  for (const e of world.events) {
+    if (e.type === 'wave' && e.boss) banner('奇點接近中', '它會把你吸過去，朝它開槍就能退開', 2.6, true);
+    else if (e.type === 'wave' && e.wave > 1) banner(`第 ${e.wave} 波`);
+    else if (e.type === 'bossDown') {
+      banner('擊破奇點', '', 1.6, true);
+      slow = 0.9;
+    }
   }
 }
 
@@ -228,8 +321,12 @@ function frame(now: number): void {
   phaseT += dt;
   if (phase === 'paused' && phaseT > 0.1) return;
 
+  slow = Math.max(0, slow - dt);
+  if (bannerT > 0 && phase === 'playing' && (bannerT -= dt) <= 0) el.banner.classList.remove('show');
+  if (phase === 'picking' && phaseT >= ARM_POINTER) el.cards.classList.add('armed');
+
   const t0 = performance.now();
-  if (phase !== 'paused' && phase !== 'results') advance(dt);
+  if (phase !== 'paused' && phase !== 'results' && phase !== 'picking') advance(dt);
   if (phase !== 'paused') fx.update(dt * (phase === 'dying' ? 0.55 : 1), world);
   const t1 = performance.now();
 
@@ -310,6 +407,14 @@ addEventListener('keydown', (e) => {
         startGame();
       }
       break;
+    case 'Digit1':
+    case 'Digit2':
+    case 'Digit3':
+    case 'Numpad1':
+    case 'Numpad2':
+    case 'Numpad3':
+      if (phaseT >= ARM_KEY) pick(Number(e.code.at(-1)) - 1);
+      break;
     case 'KeyR':
       if (phase !== 'title') startGame();
       break;
@@ -353,6 +458,6 @@ requestAnimationFrame((t) => {
 // 網址加 #debug 才有：自動測試用來讀狀態，一般遊玩不會出現
 if (params.has('debug')) {
   Object.assign(window, {
-    __recoil: { get world() { return world; }, get phase() { return phase; }, frames, fx, renderer, sound, Sound },
+    __recoil: { get world() { return world; }, get phase() { return phase; }, choose, loadout, frames, fx, renderer, sound, Sound },
   });
 }

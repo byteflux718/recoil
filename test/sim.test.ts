@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { randomBot, skilledBot } from '../src/sim/bots.ts';
+import { playGame, randomBot, randomPick, skilledBot } from '../src/sim/bots.ts';
 import { COMBO, ENEMY, GUN, HEAVY, SHIP, SPAWN, STEP } from '../src/sim/config.ts';
 import { applyRecoil, circlesHit, difficulty, multiplier, segmentHitsCircle } from '../src/sim/rules.ts';
-import { addEnemy, createWorld, resizeWorld, step, type GameEvent, type Input, type World } from '../src/sim/world.ts';
+import { addEnemy } from '../src/sim/combat.ts';
+import type { GameEvent, Input, World } from '../src/sim/types.ts';
+import { choose } from '../src/sim/waves.ts';
+import { createWorld, resizeWorld, step } from '../src/sim/world.ts';
 
 const idle: Input = { aim: 0, fire: false, heavy: false };
 
@@ -10,6 +13,8 @@ const idle: Input = { aim: 0, fire: false, heavy: false };
 function quiet(w = 4000, h = 4000): World {
   const world = createWorld(1, w, h);
   world.spawnT = Infinity;
+  world.waveNew = false;
+  world.waveT = Infinity;
   return world;
 }
 /** 場上沒敵人時會立刻補怪，所以放一個很遠、不開火的占位敵人 */
@@ -29,10 +34,10 @@ const speed = (w: World) => Math.hypot(w.player.vx, w.player.vy);
 
 describe('後座力', () => {
   it.each([0, 1, 2.5, -2, Math.PI])('往 %f 開槍，速度正好往反方向', (aim) => {
-    const v = { x: 0, y: 0 };
+    const v = { vx: 0, vy: 0 };
     applyRecoil(v, aim, 66, 560);
-    expect(v.x).toBeCloseTo(-Math.cos(aim) * 66);
-    expect(v.y).toBeCloseTo(-Math.sin(aim) * 66);
+    expect(v.vx).toBeCloseTo(-Math.cos(aim) * 66);
+    expect(v.vy).toBeCloseTo(-Math.sin(aim) * 66);
   });
 
   it('遊戲中按住往右開槍，船往左飛；不開槍就不會動', () => {
@@ -87,15 +92,15 @@ describe('速度上限', () => {
   });
 
   it('重擊能超過連射上限，但不超過絕對上限', () => {
-    const v = { x: -SHIP.lightCap, y: 0 };
+    const v = { vx: -SHIP.lightCap, vy: 0 };
     applyRecoil(v, 0, HEAVY.recoil[1], SHIP.hardCap);
-    expect(-v.x).toBeCloseTo(SHIP.hardCap);
+    expect(-v.vx).toBeCloseTo(SHIP.hardCap);
   });
 
   it('高速時開槍不會再加速，也不會突然煞停', () => {
-    const v = { x: -800, y: 0 };
+    const v = { vx: -800, vy: 0 };
     applyRecoil(v, 0, GUN.recoil, SHIP.lightCap);
-    expect(-v.x).toBeCloseTo(800);
+    expect(-v.vx).toBeCloseTo(800);
   });
 
   it('放開後因阻力慢下來', () => {
@@ -237,6 +242,7 @@ describe('難度與出怪', () => {
       const bot = randomBot(seed);
       const warned: string[] = [];
       while (!w.over && w.t < 40) {
+        if (w.offer) choose(w, 0);
         step(w, bot(w), STEP);
         for (const e of w.events) {
           if (e.type === 'warn') warned.push(`${e.x},${e.y}`);
@@ -252,8 +258,7 @@ describe('難度與出怪', () => {
 describe('整局', () => {
   const play = (seed: number) => {
     const w = createWorld(seed, 1280, 720);
-    const bot = skilledBot(seed);
-    while (!w.over && w.t < 300) step(w, bot(w), STEP);
+    playGame(w, skilledBot(seed), 600, randomPick(seed));
     return w;
   };
 

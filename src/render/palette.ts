@@ -7,6 +7,8 @@ export const COLOR = {
   shard: '#7dffb0',
   /** 敵彈獨佔的顏色，其他東西都不用 */
   threat: '#ff5630',
+  /** 自己留下的火與爆炸 */
+  flame: '#4aa8ff',
   text: '#eaf6ff',
 };
 
@@ -15,4 +17,5 @@ export const ENEMY_COLOR: Record<EnemyKind, string> = {
   gunner: '#ffc23d',
   splitter: '#a98bff',
   mini: '#c9b6ff',
+  boss: '#ff8cf0',
 };

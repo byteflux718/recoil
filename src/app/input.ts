@@ -1,4 +1,4 @@
-import type { Input } from '../sim/world.ts';
+import type { Input } from '../sim/types.ts';
 
 const DEAD_ZONE = 9;
 const STICK = 64;
@@ -112,6 +112,17 @@ export class Controls {
     this.stick = null;
     this.heavy.clear();
     this.heavyTap = false;
+  }
+
+  /** 選卡時放掉重擊，但保留正按著的連射，選完能接著打 */
+  dropHeavy(): void {
+    this.heavy.clear();
+    this.heavyTap = false;
+  }
+
+  /** 游標在別的元素上移動時，同步準星位置 */
+  point(x: number, y: number): void {
+    this.mouse = { x, y, seen: true };
   }
 
   /** ship 是船在螢幕上的位置 */

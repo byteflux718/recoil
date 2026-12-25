@@ -39,7 +39,13 @@ body[data-phase='playing']:not(.touch) #game { cursor: none; }
   transition: opacity 0.2s;
 }
 #hud.faded { opacity: 0.3; }
-body:not([data-phase='playing'], [data-phase='paused'], [data-phase='dying']) :is(#hud, #coach) { display: none; }
+#build { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 11px; max-width: 176px; }
+.chip { position: relative; display: inline-flex; align-items: center; gap: 6px; color: var(--ink); }
+.chip svg { width: 25px; height: 25px; padding: 3px; border-radius: 6px; background: #17224a; }
+.chip sub { font-size: 14px; font-weight: 700; line-height: 1; color: var(--shard); }
+#build .chip { gap: 2px; }
+svg { fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+body:not([data-phase='playing'], [data-phase='paused'], [data-phase='dying'], [data-phase='picking']) :is(#hud, #coach, #wave, #banner) { display: none; }
 #score { font-size: 38px; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; }
 #hull { display: flex; gap: 6px; margin-top: 11px; }
 #hull i { width: 22px; height: 7px; border-radius: 2px; background: var(--ship); transform: skewX(-20deg); }
@@ -52,6 +58,23 @@ body:not([data-phase='playing'], [data-phase='paused'], [data-phase='dying']) :i
 #combo-n { font-size: 14px; color: var(--ink); }
 .bar { height: 4px; margin-top: 11px; background: #22305a; border-radius: 2px; overflow: hidden; }
 .bar i { display: block; height: 100%; background: var(--shard); transform-origin: left; }
+#wave {
+  position: fixed; top: calc(var(--safe-t) + 22px); left: 50%; width: 190px; margin-left: -95px;
+  text-align: center; font-size: 17px; font-weight: 700; pointer-events: none; opacity: 0.9;
+}
+#wave .bar { margin-top: 6px; }
+#wave .bar i { background: #7f9bff; }
+#wave.boss { width: min(440px, 44vw); margin-left: calc(min(440px, 44vw) / -2); color: #ffb3f5; }
+#wave.boss .bar { height: 9px; border-radius: 5px; }
+#wave.boss .bar i { background: #ff8cf0; }
+#banner {
+  position: fixed; inset: 21vh 16px auto; display: flex; flex-direction: column; gap: 8px; text-align: center;
+  pointer-events: none; opacity: 0; transition: opacity 0.25s; text-shadow: 0 0 14px var(--bg), 0 0 5px var(--bg);
+}
+#banner.show { opacity: 1; }
+#banner b { font-size: clamp(34px, 7vmin, 58px); font-weight: 900; line-height: 1.1; }
+#banner span { font-size: 18px; font-weight: 600; }
+#banner.boss b { color: #ffb3f5; }
 #coach {
   position: fixed;
   inset: auto 16px calc(var(--safe-b) + 13vh);
@@ -99,6 +122,7 @@ body.touch .mouse-only, body:not(.touch) .touch-only { display: none; }
 .screen { position: fixed; inset: 0; display: none; z-index: 2; }
 body[data-phase='title'] #title,
 body[data-phase='paused'] #paused,
+body[data-phase='picking'] #pick,
 body[data-phase='results'] #results { display: flex; }
 
 #title {
@@ -142,10 +166,31 @@ button { font-family: inherit; }
 .panel { flex-direction: column; align-items: center; justify-content: center; gap: 14px; text-align: center; background: #070a14c4; padding: 20px; }
 .panel h2 { font-size: 22px; font-weight: 700; color: var(--dim); }
 #paused h2 { font-size: 46px; font-weight: 900; color: var(--ink); margin-bottom: 14px; }
+#pick { gap: 22px; z-index: 4; background: #070a14b0; }
+#pick h2 { font-size: 26px; font-weight: 800; color: var(--ink); }
+#cards { display: flex; gap: 18px; width: min(900px, 100%); }
+.card {
+  position: relative; flex: 1 1 0; display: flex; flex-direction: column; align-items: center; gap: 16px;
+  padding: 28px 18px 24px; border: 2px solid #35467e; border-radius: 16px; background: #0d1430;
+  color: var(--ink); font: inherit; cursor: pointer; transition: transform 0.12s, border-color 0.12s, background 0.12s, opacity 0.2s;
+}
+/* 剛出現的瞬間不能選，避免正在開火時誤點 */
+#cards:not(.armed) .card { opacity: 0.55; cursor: default; }
+#cards.armed .card:is(:hover, :focus-visible) { border-color: var(--ship); background: #122046; transform: translateY(-4px); }
+.card-icon { flex: none; width: 64px; height: 64px; color: var(--ship); }
+.card-icon svg { display: block; width: 100%; height: 100%; stroke-width: 1.7; }
+.card-text { display: flex; flex-direction: column; gap: 8px; }
+.card b { font-size: 23px; font-weight: 800; }
+.card em { margin-left: 8px; font-size: 15px; font-style: normal; font-weight: 700; color: var(--shard); }
+.gain { font-size: 17px; line-height: 1.4; }
+.cost { font-size: 16px; line-height: 1.4; color: #ffb59f; }
+.card kbd { position: absolute; top: 12px; left: 14px; font: inherit; font-size: 16px; font-weight: 700; color: var(--dim); }
+#r-build { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 16px; max-width: 640px; margin-bottom: 18px; font-size: 16px; }
+#r-build:empty { display: none; }
 #r-score { font-size: clamp(66px, 16vmin, 124px); font-weight: 900; line-height: 1; font-variant-numeric: tabular-nums; text-shadow: 0 0 34px #5ef3ff55; }
 #r-record { color: var(--shard); font-size: 20px; font-weight: 700; }
 #r-record:empty { display: none; }
-.stats { display: flex; gap: 40px; margin: 14px 0 22px; }
+.stats { display: flex; flex-wrap: wrap; justify-content: center; gap: 14px 40px; margin: 14px 0 22px; }
 .stats dt { font-size: 15px; color: var(--dim); }
 .stats dd { font-size: 27px; font-weight: 800; margin-top: 3px; font-variant-numeric: tabular-nums; }
 #results { animation: appear 0.25s ease-out; }
@@ -157,7 +202,15 @@ button { font-family: inherit; }
   #hull i { width: 18px; }
   #combo { min-width: 84px; }
   #combo-n { font-size: 13px; }
-  .stats { gap: 26px; }
+  .stats { display: grid; grid-template-columns: repeat(3, auto); gap: 16px 30px; }
+  #build { max-width: 200px; margin-top: 9px; }
+  /* 上排放不下，波次移到第二排右側 */
+  #wave { top: calc(var(--safe-t) + 78px); left: auto; right: calc(var(--safe-r) + 20px); width: 116px; margin: 0; font-size: 16px; }
+  #wave.boss { width: 190px; margin: 0; }
+  #cards { flex-direction: column; gap: 12px; }
+  .card { flex-direction: row; text-align: left; padding: 18px 16px; gap: 16px; }
+  .card-icon { width: 50px; height: 50px; }
+  .card-text { gap: 5px; }
   .keys { flex-direction: column; align-items: center; }
 }
 /* 手機橫向：標題在左、示範在右 */
@@ -174,8 +227,16 @@ button { font-family: inherit; }
   h1 { font-size: 72px; }
   .keys { flex-direction: column; align-items: flex-start; gap: 4px; font-size: 15px; }
   .panel { gap: 7px; }
-  .stats { margin: 6px 0 10px; }
-  #r-score { font-size: 64px; }
+  .stats { margin: 4px 0 4px; gap: 8px 30px; }
+  .stats dd { font-size: 22px; }
+  #r-build { margin-bottom: 4px; }
+  #pick { gap: 14px; }
+  #cards { gap: 12px; padding: 0 calc(var(--safe-r) + 4px) 0 calc(var(--safe-l) + 4px); width: 100%; }
+  .card { padding: 16px 12px; gap: 10px; }
+  .card-icon { width: 46px; height: 46px; }
+  .card-text { gap: 5px; }
+  #banner { top: 26vh; }
+  #r-score { font-size: 50px; }
   #coach { bottom: 24px; }
 }
 @media (prefers-reduced-motion: reduce) {

@@ -45,6 +45,9 @@ export const COMBO = { window: 2.6, perLevel: 4, maxMult: 8 };
 
 export const SHARD = { life: 6.5, magnet: 125, score: 10, cooldownCut: 0.22, r: 6 };
 
+/** 開場先來一組，之後才照難度曲線出怪 */
+export const OPENING = 3;
+
 export const SPAWN = { warn: 1.05, minDist: 250, holdDist: 130, wall: 46, firstDelay: 0.5 };
 
 export const ENEMY = {
@@ -52,9 +55,58 @@ export const ENEMY = {
   gunner: { r: 17, hp: 3, score: 150, shards: 2 },
   splitter: { r: 25, hp: 6, score: 200, shards: 2 },
   mini: { r: 10, hp: 1, score: 50, shards: 0 },
+  boss: { r: 46, hp: 165, score: 1500, shards: 0 },
 } as const;
 
 export type EnemyKind = keyof typeof ENEMY;
+export type SpawnKind = 'seeker' | 'gunner' | 'splitter';
 
 export const GUNNER = { range: 340, period: 2.5, windup: 0.6, bulletSpeed: 250, bulletR: 7, fan: 0.24 };
 export const SPLITTER = { drift: 1.9, aim: 0.75, dash: 0.55, dashSpeed: 640, minis: 3 };
+
+export const WAVE = {
+  /** 一波的秒數：第一波較短，讓玩家很快拿到第一張卡 */
+  base: 16,
+  grow: 2,
+  max: 26,
+  /** 清場到出卡的過場 */
+  clear: 0.9,
+  /** 每撐過一波修復幾格 */
+  heal: 1,
+  bossClear: 2.1,
+  /** 每幾波一個頭目 */
+  bossEvery: 4,
+};
+
+/** 在牆邊賴著不走會被鎖定轟炸 */
+export const CAMP = { edge: 90, roam: 170, patience: 4, repeat: 3, r: 92, warn: 1.25 };
+
+export const BOSS = {
+  /** 每次再遇到，血量多這個比例 */
+  hpGrow: 0.8,
+  heal: 1,
+  intro: 2,
+  minDist: 230,
+  speed: 38,
+  rageAt: 0.45,
+  /** 吸力是加速度；idle 是平時，inhale 是深吸，rage 是低血量時的倍率 */
+  pull: { idle: 130, inhale: 330, rage: 1.25 },
+  /** 吸力最多只能是玩家目前連射推力的這個比例，所以永遠逃得掉 */
+  pullCap: 0.5,
+  rest: 1.5,
+  ringTell: 0.95,
+  ringShots: 24,
+  ringSpeed: 185,
+  /** 環形彈幕的缺口（弧度） */
+  ringGap: 1.25,
+  inhale: 2.6,
+  inhaleR: 205,
+  barrage: 4,
+  barrageGap: 0.42,
+  barrageR: 84,
+  barrageWarn: 1.05,
+  adds: { every: 4.2, max: 3 },
+};
+
+/** 強化疊加後的硬上限 */
+export const CAP = { pellets: 5, recoil: 230, shots: 160, flames: 60, mines: 4 };

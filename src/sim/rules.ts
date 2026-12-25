@@ -1,8 +1,9 @@
-import { COMBO, SHIP, type EnemyKind } from './config.ts';
+import { COMBO, SHIP, type SpawnKind } from './config.ts';
 
-export interface Vec {
-  x: number;
-  y: number;
+/** 只收速度欄位，避免把位置誤當速度傳進來 */
+export interface Velocity {
+  vx: number;
+  vy: number;
 }
 
 export const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
@@ -12,18 +13,18 @@ export const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
  * 後座力：速度往瞄準方向的反方向增加。
  * 不會讓速度超過 cap；但如果原本就更快（例如剛放完重擊），只能轉向、不能再加速，也不會突然煞停。
  */
-export function applyRecoil(v: Vec, aim: number, impulse: number, cap: number): void {
-  const before = Math.hypot(v.x, v.y);
-  v.x -= Math.cos(aim) * impulse;
-  v.y -= Math.sin(aim) * impulse;
+export function applyRecoil(v: Velocity, aim: number, impulse: number, cap: number): void {
+  const before = Math.hypot(v.vx, v.vy);
+  v.vx -= Math.cos(aim) * impulse;
+  v.vy -= Math.sin(aim) * impulse;
   limitSpeed(v, Math.min(SHIP.hardCap, Math.max(cap, before)));
 }
 
-export function limitSpeed(v: Vec, cap: number): void {
-  const s = Math.hypot(v.x, v.y);
+export function limitSpeed(v: Velocity, cap: number): void {
+  const s = Math.hypot(v.vx, v.vy);
   if (s > cap) {
-    v.x *= cap / s;
-    v.y *= cap / s;
+    v.vx *= cap / s;
+    v.vy *= cap / s;
   }
 }
 
@@ -54,18 +55,21 @@ export interface Difficulty {
   fireRate: number;
   fanShots: number;
   pairChance: number;
-  weights: Record<Exclude<EnemyKind, 'mini'>, number>;
+  /** 敵人血量倍率，後期用來追上強化 */
+  tough: number;
+  weights: Record<SpawnKind, number>;
 }
 
 /** 難度只由存活秒數決定，而且每一項都單調變難。 */
 export function difficulty(t: number): Difficulty {
   return {
-    spawnInterval: 0.42 + 1.55 * Math.exp(-t / 72),
-    maxAlive: Math.min(36, Math.floor(6 + t / 7)),
-    speed: Math.min(2.2, 0.82 + t / 200),
+    spawnInterval: 0.42 + 1.2 * Math.exp(-t / 100),
+    maxAlive: Math.min(36, Math.floor(8 + t / 8)),
+    speed: Math.min(2.6, 0.82 + t / 270),
     fireRate: Math.min(2, 1 + t / 200),
-    fanShots: t < 65 ? 1 : t < 130 ? 3 : 5,
+    fanShots: t < 100 ? 1 : t < 180 ? 3 : 5,
     pairChance: clamp((t - 30) / 170, 0, 0.65),
+    tough: 1 + Math.max(0, t - 120) / 80,
     weights: {
       seeker: 1,
       gunner: t < 12 ? 0 : clamp(0.35 + (t - 12) / 90, 0, 0.75),

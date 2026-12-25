@@ -1,4 +1,4 @@
-import type { GameEvent, World } from '../sim/world.ts';
+import type { GameEvent, World } from '../sim/types.ts';
 import { Grid } from './grid.ts';
 import { COLOR, ENEMY_COLOR } from './palette.ts';
 
@@ -41,6 +41,7 @@ export class Effects {
   shipVisible = true;
   /** 剩餘停格秒數，由主迴圈扣 */
   hitstop = 0;
+  private streaks = 0;
   private stopGap = 0;
   private count = 0;
 
@@ -185,6 +186,64 @@ export class Effects {
         this.hurtFlash = 1;
         this.stop(0.11, true);
         break;
+      case 'waveClear':
+        this.ring(e.x, e.y, 900, COLOR.shard, 0.7, 6);
+        this.grid.push(e.x, e.y, 700, 520);
+        this.addShake(0.2);
+        break;
+      case 'vanish':
+        this.burst(e.x, e.y, ENEMY_COLOR[e.kind], 8, 260, { life: 0.5 });
+        break;
+      case 'zone':
+        this.ring(e.x, e.y, e.r, COLOR.threat, 0.3, 3, e.r * 1.7);
+        break;
+      case 'blast': {
+        const c = e.own ? COLOR.flame : COLOR.threat;
+        this.burst(e.x, e.y, c, 26, e.r * 4.5, { life: 0.5, size: 3 });
+        this.burst(e.x, e.y, '#ffffff', 8, e.r * 4, { life: 0.25 });
+        this.ring(e.x, e.y, e.r, c, 0.4, 7);
+        this.grid.push(e.x, e.y, e.r * 2, 520);
+        this.addShake(0.32);
+        break;
+      }
+      case 'ram':
+        this.burst(e.x, e.y, '#ffffff', 14, 620, { life: 0.3, size: 3 });
+        this.ring(e.x, e.y, 60, COLOR.ship, 0.25, 5);
+        this.grid.push(e.x, e.y, 170, 380);
+        this.addShake(0.3);
+        this.stop(0.05);
+        break;
+      case 'selfPush':
+        this.burst(e.x, e.y, COLOR.ship, 7, 300, { angle: e.angle, spread: 0.9, life: 0.3 });
+        this.ring(e.x, e.y, 34, COLOR.ship, 0.22, 3);
+        break;
+      case 'bossIntro':
+        this.ring(e.x, e.y, 20, ENEMY_COLOR.boss, 1.9, 8, 520);
+        this.ring(e.x, e.y, 20, '#ffffff', 1.4, 3, 340);
+        break;
+      case 'bossRing':
+        this.ring(e.x, e.y, 130, COLOR.threat, 0.35, 6, 40);
+        this.grid.push(e.x, e.y, 340, 480);
+        this.addShake(0.22);
+        break;
+      case 'bossRage':
+        this.burst(e.x, e.y, ENEMY_COLOR.boss, 50, 700, { life: 0.8 });
+        this.ring(e.x, e.y, 420, ENEMY_COLOR.boss, 0.7, 8);
+        this.grid.push(e.x, e.y, 520, 900);
+        this.addShake(0.6);
+        this.stop(0.12, true);
+        break;
+      case 'bossDown':
+        this.burst(e.x, e.y, ENEMY_COLOR.boss, 110, 900, { life: 1.5, drag: 1.7, size: 3 });
+        this.burst(e.x, e.y, '#ffffff', 50, 1200, { life: 0.8 });
+        this.burst(e.x, e.y, ENEMY_COLOR.boss, 26, 420, { life: 2, size: 9, chunk: true, drag: 1.1 });
+        for (const [r, life] of [[180, 0.5], [420, 0.9], [900, 1.4]] as const) this.ring(e.x, e.y, r, ENEMY_COLOR.boss, life, 9);
+        this.popups.push({ x: e.x, y: e.y - 20, text: `${e.score}`, life: 1.8, size: 38, color: '#ffffff' });
+        this.grid.push(e.x, e.y, 900, 1700);
+        this.addShake(1);
+        this.heavyFlash = 1;
+        this.stop(0.22, true);
+        break;
       case 'death':
         this.burst(e.x, e.y, COLOR.ship, 70, 640, { life: 1.3, drag: 1.8 });
         this.burst(e.x, e.y, COLOR.ship, 14, 260, { life: 1.8, size: 7, chunk: true, drag: 1.2 });
@@ -214,6 +273,24 @@ export class Effects {
     this.hurtFlash = Math.max(0, this.hurtFlash - dt * 2.4);
     this.heavyFlash = Math.max(0, this.heavyFlash - dt * 6);
     this.muzzle = Math.max(0, this.muzzle - dt * 13);
+    const boss = world.boss;
+    if (boss?.boss && boss.boss.pull > 0 && !world.offer) {
+      const { pull } = boss.boss;
+      this.grid.pull(boss.x, boss.y, 430, pull * 9 * dt);
+      // 往中心流的光絲，密度就是吸力
+      this.streaks += pull * dt * (this.reduced ? 0.12 : 0.3);
+      while (this.streaks >= 1) {
+        this.streaks--;
+        const a = Math.random() * 6.28;
+        const d = 170 + Math.random() * 260;
+        const v = d * (1.2 + pull / 260);
+        const life = (d - boss.r) / v;
+        this.emit(ENEMY_COLOR.boss, {
+          x: boss.x + Math.cos(a) * d, y: boss.y + Math.sin(a) * d, vx: -Math.cos(a + 0.35) * v, vy: -Math.sin(a + 0.35) * v,
+          life, max: life, size: 2, drag: 0, chunk: false, rot: 0,
+        });
+      }
+    }
     this.grid.update(Math.min(dt, 1 / 40));
 
     this.count = 0;
