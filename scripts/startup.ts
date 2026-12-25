@@ -18,18 +18,31 @@ for (const file of process.argv.slice(2)) {
       new PerformanceObserver((l) => { for (const e of l.getEntries()) w.long.push([Math.round(e.startTime), Math.round(e.duration)]); }).observe({ type: 'longtask', buffered: true });
       const raf = requestAnimationFrame.bind(window);
       raf(() => raf(() => (w.first = performance.now())));
+      // 各項素材第一次看得到的時間
+      w.seen = {};
+      const look = () => {
+        const r = w.__recoil?.renderer;
+        const mark = (k: string, ok: boolean) => { if (ok) w.seen[k] ??= Math.round(performance.now()); };
+        if (r?.space) {
+          mark('船', r.kit.ready(w.__recoil.world?.ship ?? 'comet'));
+          mark('背景', r.space.shows(1));
+          mark('換船縮圖', !!document.querySelector('#to-ships image'));
+        }
+        if (performance.now() < 6000) raf(look);
+      };
+      raf(look);
     });
     await p.goto(`file://${resolve(file)}#debug&seed=7`);
     await p.waitForTimeout(6000);
-    const title = await p.evaluate(() => ({ 第一個畫面: Math.round((window as any).first), 開頭的長工作: (window as any).long.splice(0) }));
+    const title = await p.evaluate(() => ({ 第一個畫面: Math.round((window as any).first), ...(window as any).seen, 開頭最長停頓: Math.max(...(window as any).long.splice(0).map((l: number[]) => l[1])) }));
     await p.click('#start');
     await p.waitForTimeout(6000);
-    await p.evaluate(() => { const w = (window as any).__recoil.world; w.player.invuln = 99; w.wave = 3; w.waveT = 0; });
+    await p.evaluate(() => { const w = (window as any).__recoil.world; w.player.invuln = 99; w.wave = 3; w.waveT = 0; (window as any).jumped = Math.round(performance.now()); });
     await p.waitForTimeout(3500);
     const rest = await p.evaluate(() => {
       const w = window as any;
       const px = [...w.sheets.map((r: any) => r.deref()), document.getElementById('game')].filter(Boolean).reduce((n: number, c: any) => n + c.width * c.height, 0);
-      return { 玩起來的長工作: w.long, 畫布MB: +((px * 4) / 1048576).toFixed(1) };
+      return { 玩起來最長的幾次: w.long.sort((a: number[], b: number[]) => b[1]! - a[1]!).slice(0, 4), 跳波時間: w.jumped, 畫布MB: +((px * 4) / 1048576).toFixed(1) };
     });
     console.log(file, name, JSON.stringify({ ...title, ...rest }));
     await p.close();

@@ -38,6 +38,18 @@ export interface Model {
   edge?: number;
 }
 
+/** 沒有打光的平面版，直接用 svg 畫。打光版還沒算好時先頂著，頁面才不會空一塊 */
+export function flat(parts: readonly Part[]): string {
+  return parts
+    .filter((p) => p.c && !p.cut)
+    .map((p) => {
+      const paint = p.line ? `fill="none" stroke="${p.c}" stroke-width="${p.line}"` : `fill="${p.c}" stroke="none"`;
+      const one = `<path d="${p.d}" ${paint}/>`;
+      return p.mirror ? `${one}<g transform="scale(1,-1)">${one}</g>` : one;
+    })
+    .join('');
+}
+
 export const FRAMES = 24;
 const COLS = 5;
 /** 光從左上來。x、y 分量相同，所以直向每日挑戰把座標對調後，光的方向不變 */
@@ -180,10 +192,11 @@ export class Sprite {
         else g.fill(path);
       }
       const px = g.getImageData(0, 0, W, H).data;
+      const whole = new Uint32Array(px.buffer);
       let bx0 = W, by0 = H, bx1 = -1, by1 = -1;
-      for (let y = 0, i = 3; y < H; y++) {
-        for (let x = 0; x < W; x++, i += 4) {
-          if (px[i] === 0) continue;
+      for (let y = 0, i = 0; y < H; y++) {
+        for (let x = 0; x < W; x++, i++) {
+          if (whole[i] === 0) continue;
           if (x < bx0) bx0 = x;
           if (x > bx1) bx1 = x;
           if (y < by0) by0 = y;
@@ -278,25 +291,33 @@ export class Sprite {
         tall[o] = hh / a;
       }
     }
-    // 描邊：往外擴一圈
+    yield;
+    // 描邊：只從輪廓邊緣的像素往外擴一圈，裡面的不用算
     const rim = new Uint8Array(n);
     const er = (m.edge ?? 1.1) * s;
     const R = Math.ceil(er);
-    yield;
+    const ring: [number, number, number][] = [];
+    for (let j = -R; j <= R; j++) {
+      for (let i = -R; i <= R; i++) {
+        const k = Math.min(1, er + 0.5 - Math.sqrt(i * i + j * j));
+        if (k > 0) ring.push([i, j, k * 225]);
+      }
+    }
+    const cover = (x: number, y: number) => (x < 0 || y < 0 || x >= w || y >= h ? 0 : rgba[(y * w + x) * 4 + 3]!);
     for (let y = 0; y < h; y++) {
-      if (y % 16 === 15) yield;
+      if (y % 32 === 31) yield;
       for (let x = 0; x < w; x++) {
-        let best = 0;
-        for (let j = -R; j <= R && best < 1; j++) {
-          for (let i = -R; i <= R; i++) {
-            const X = x + i;
-            const Y = y + j;
-            if (X < 0 || Y < 0 || X >= w || Y >= h) continue;
-            const a = rgba[(Y * w + X) * 4 + 3]!;
-            if (a > 0) best = Math.max(best, a * Math.min(1, er + 0.5 - Math.sqrt(i * i + j * j)));
-          }
+        const a = cover(x, y);
+        if (a === 0) continue;
+        rim[y * w + x] = Math.max(rim[y * w + x]!, a * 225);
+        if (Math.min(cover(x - 1, y), cover(x + 1, y), cover(x, y - 1), cover(x, y + 1)) >= a) continue;
+        for (const [i, j, k] of ring) {
+          const X = x + i;
+          const Y = y + j;
+          if (X < 0 || Y < 0 || X >= w || Y >= h) continue;
+          const o = Y * w + X;
+          if (a * k > rim[o]!) rim[o] = a * k;
         }
-        rim[y * w + x] = best * 225;
       }
     }
     // 裁掉四周空白：貼圖的成本就是面積

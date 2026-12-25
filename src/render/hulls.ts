@@ -1,6 +1,7 @@
 import type { ShipId } from '../sim/ships.ts';
 import { FxArt } from './fx-art.ts';
 import { SHIP_MODELS, shipStill } from './models.ts';
+import { flat } from './bake.ts';
 import { sheet } from './noise.ts';
 
 const paths = new Map<string, Path2D>();
@@ -33,11 +34,11 @@ export function drawJets(ctx: CanvasRenderingContext2D, id: ShipId, s: number): 
 
 const urls = new Map<ShipId, string>();
 const queue: ShipId[] = [];
-const S = 5;
+const S = 4;
 
-/** 每次只做幾毫秒，標題才能馬上出現；做好了再補進頁面 */
+/** 每次只做一點，標題才能馬上出現；選船頁一次要好幾艘，就做久一點。做好了再補進頁面 */
 function work(): void {
-  const until = performance.now() + 7;
+  const until = performance.now() + (queue.length > 2 ? 30 : 14);
   while (queue.length > 0 && performance.now() < until) {
     const id = queue[0]!;
     if (shipStill(id, S).some((part) => part.warm())) continue;
@@ -47,14 +48,18 @@ function work(): void {
     const url = c.toDataURL();
     urls.set(id, url);
     queue.shift();
-    for (const el of document.querySelectorAll(`image[data-hull="${id}"]`)) el.setAttribute('href', url);
+    for (const el of document.querySelectorAll(`[data-hull="${id}"]`)) el.outerHTML = image(url);
   }
   if (queue.length > 0) setTimeout(work, 4);
 }
+
+const image = (url: string) => `<image href="${url}" x="-23" y="-22" width="56" height="44"/>`;
 
 /** 介面用的船圖。外層仍是 svg，大小由樣式決定 */
 export function hullSvg(id: ShipId): string {
   const url = urls.get(id);
   if (!url && !queue.includes(id) && queue.push(id) === 1) setTimeout(work);
-  return `<svg class="hull-svg" viewBox="-23 -22 56 44" aria-hidden="true"><image data-hull="${id}"${url ? ` href="${url}"` : ''} x="-23" y="-22" width="56" height="44"/></svg>`;
+  const m = SHIP_MODELS[id];
+  const art = url ? image(url) : `<g data-hull="${id}">${flat([...m.gun, ...m.hull])}</g>`;
+  return `<svg class="hull-svg" viewBox="-23 -22 56 44" aria-hidden="true">${art}</svg>`;
 }

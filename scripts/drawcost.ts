@@ -55,7 +55,14 @@ for (const [name, view] of [
       }
       return all.sort((a, b) => a - b)[n >> 1]!;
     };
-    run(40);
+    // 等素材都備妥、背景淡入完，才量平常的成本
+    for (let i = 0; i < 2000 && r.space && !r.space.shows(w.wave); i++) run(1);
+    for (let i = 0; i < 25; i++) {
+      time += 0.08;
+      run(1);
+    }
+    for (let i = 0; i < 1500; i++) r.warm?.(w);
+    run(15);
     const base = run(30);
     const res: Record<string, number> = { 全部: +base.toFixed(1), 粒子: fx.particleCount(), 煙: fx.puffs?.length ?? 0, 殘骸: fx.debris?.length ?? 0 };
     if (!each) return res;

@@ -44,6 +44,7 @@ export class Renderer {
   private poses = new WeakMap<Enemy, Pose>();
   private last = 0;
   private dt = 0;
+  private beat = 0;
   /** 素材最多烘焙到一單位幾像素 */
   maxBake = 3.4;
   private cssW = 1;
@@ -144,12 +145,17 @@ export class Renderer {
    * 順序：這艘船和敵人、火花、強化圖示、下一波的景、頭目。
    */
   private warm(world: World): void {
-    const until = performance.now() + (world.demo ? 9 : world.offer ? 5 : 2);
+    // 已經掉幀就隔幾張才做一次
+    const still = world.offer !== null || world.over;
+    const busy = !world.demo && !still;
+    if (busy && this.dt > 0.02 && this.beat++ % 3 > 0) return;
+    const until = performance.now() + (world.demo ? (this.kit.ready(world.ship) ? 9 : 24) : still ? 8 : 2);
     const next = world.wave + 1;
     while (performance.now() < until) {
+      if (still && warmIcons()) continue;
       if (this.kit.warm(world.ship) || this.art.warm()) continue;
       if (warmIcons()) continue;
-      if (this.space.prepare(next, this.cssW, this.cssH, this.dpr, until)) continue;
+      if (this.space.shows(world.wave) && this.space.prepare(next, this.cssW, this.cssH, this.dpr, until)) continue;
       if (next % WAVE.bossEvery === 0 && this.hole.prepare(this.kit.s, until)) continue;
       break;
     }

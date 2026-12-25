@@ -348,6 +348,8 @@ export class Kit {
   /** 趁空檔先算一點；全部算完回傳 false */
   warm(ship: ShipId): boolean {
     const todo = [() => this.hull(ship, 0), () => this.gun(ship), ...PART_IDS.map((id) => () => this.part(id)), () => this.hull(ship, 1), () => this.hull(ship, 2)];
+    // 先讓每樣東西都畫得出來，再補齊各個光線角度
+    for (const get of todo) if (!get().ready) return get().warm();
     for (const get of todo) if (get().warm()) return true;
     return false;
   }

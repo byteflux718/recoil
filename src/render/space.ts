@@ -44,6 +44,7 @@ export class Space {
   private old: Plate | null = null;
   private ready: Plate | null = null;
   private fade = 1;
+  private beat = 0;
   private near = Float32Array.from({ length: 70 * 3 }, dice(99));
 
   private job: { key: string; chore: Chore<Plate> } | null = null;
@@ -64,6 +65,11 @@ export class Space {
     return true;
   }
 
+  /** 這一波的景已經換上了；還沒的話先別準備下一波，兩份工作會互相打斷 */
+  shows(wave: number): boolean {
+    return this.now?.wave === wave;
+  }
+
   /** 目前的景，給頭目扭曲用 */
   get plate(): { canvas: HTMLCanvasElement; w: number; h: number } | null {
     return this.now && { canvas: this.now.base, w: this.now.w + MARGIN * 2, h: this.now.h + MARGIN * 2 };
@@ -72,7 +78,8 @@ export class Space {
 
   draw(ctx: CanvasRenderingContext2D, wave: number, w: number, h: number, dpr: number, ox: number, oy: number, dt: number): void {
     // 新的景還沒好就繼續用舊的，絕不停下來等
-    if (!this.prepare(wave, w, h, dpr, performance.now() + 9) && this.ready?.wave === wave && this.ready.w === w && this.ready.h === h) {
+    const skip = this.now !== null && dt > 0.02 && this.beat++ % 3 > 0;
+    if (!skip && !this.prepare(wave, w, h, dpr, performance.now() + (this.now ? 1 : 14)) && this.ready?.wave === wave && this.ready.w === w && this.ready.h === h) {
       const same = !this.now || (this.now.w === w && this.now.h === h);
       this.old = same ? this.now : null;
       this.fade = same ? 0 : 1;
@@ -147,7 +154,7 @@ export function postcard(size: number, wave: number): HTMLCanvasElement {
 
 /** 低解析度算雲氣再放大，本來就是柔的，看不出差別 */
 function* nebula(s: Scene, wave: number, W: number, H: number): Chore<HTMLCanvasElement> {
-  const step = Math.max(3, Math.sqrt((W * H) / 52000));
+  const step = Math.max(3, Math.sqrt((W * H) / 34000));
   const w = Math.ceil(W / step);
   const h = Math.ceil(H / step);
   const [c, ctx] = sheet(w, h, true);

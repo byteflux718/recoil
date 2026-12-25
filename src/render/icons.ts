@@ -1,5 +1,5 @@
 import type { CardId } from '../sim/upgrades.ts';
-import { Sprite, type Model, type Part } from './bake.ts';
+import { flat, Sprite, type Model, type Part } from './bake.ts';
 import { sheet } from './noise.ts';
 
 /** 強化圖示：和船同一套材質與打光的小模型，畫在 24×24 的格子裡 */
@@ -87,22 +87,13 @@ function sprite(id: CardId): Sprite | null {
   return p;
 }
 
-function url(id: CardId): string | null {
-  const p = sprite(id);
-  let u = urls.get(id);
-  if (p && !u) {
-    const [c, g] = sheet(26 * S, 26 * S);
-    g.setTransform(S, 0, 0, S, S, S);
-    p.blit(g, 0);
-    urls.set(id, (u = c.toDataURL()));
-  }
-  return u ?? null;
-}
+const image = (u: string) => `<image href="${u}" x="-1" y="-1" width="26" height="26"/>`;
 
-/** line 是 cards.ts 裡的線條圖示：新強化還沒畫圖時先用它 */
+/** line 是 cards.ts 裡的線條圖示：新強化還沒畫圖時先用它。打光版還沒算好就先給平面版，好了由 warmIcons 換掉 */
 export function iconSvg(id: CardId, line: string): string {
-  const u = url(id);
-  return `<svg viewBox="0 0 24 24" aria-hidden="true">${u ? `<image href="${u}" x="-1" y="-1" width="26" height="26"/>` : `<path d="${line}"/>`}</svg>`;
+  const u = urls.get(id);
+  const art = u ? image(u) : ICONS[id] ? `<g data-icon="${id}">${flat(ICONS[id])}</g>` : `<path d="${line}"/>`;
+  return `<svg viewBox="0 0 24 24" aria-hidden="true">${art}</svg>`;
 }
 
 /** 畫在 24×24 的座標裡 */
@@ -112,9 +103,18 @@ export function drawIcon(ctx: CanvasRenderingContext2D, id: CardId, line: string
   else ctx.stroke(new Path2D(line));
 }
 
-/** 趁空檔先算一小段，選卡出現時才不會頓；都好了回傳 false */
+/** 趁空檔先算一小段，正在顯示的優先；都好了回傳 false */
 export function warmIcons(): boolean {
-  const id = (Object.keys(ICONS) as CardId[]).find((k) => !urls.has(k));
-  if (id && !sprite(id)!.warm()) url(id);
-  return id !== undefined;
+  const left = (Object.keys(ICONS) as CardId[]).filter((k) => !urls.has(k));
+  const id = left.find((k) => document.querySelector(`[data-icon="${k}"]`)) ?? left[0];
+  if (!id) return false;
+  const p = sprite(id)!;
+  if (p.warm()) return true;
+  const [c, g] = sheet(26 * S, 26 * S);
+  g.setTransform(S, 0, 0, S, S, S);
+  p.blit(g, 0);
+  const u = c.toDataURL();
+  urls.set(id, u);
+  for (const el of document.querySelectorAll(`[data-icon="${id}"]`)) el.outerHTML = image(u);
+  return true;
 }

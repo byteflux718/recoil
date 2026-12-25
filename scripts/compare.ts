@@ -111,10 +111,11 @@ async function take(file: string, s: Scene, name: string): Promise<string> {
 }
 
 async function screen(p: Page, ui: string, name: string): Promise<void> {
-  if (ui === 'title') return void (await p.waitForTimeout(1900));
+  if (ui === 'title') return void (await p.waitForTimeout(4200));
   if (ui === 'ships') {
     await p.click('#to-ships');
-    return void (await p.waitForTimeout(300));
+    await p.waitForTimeout(300);
+    return void (await p.waitForFunction(() => !document.querySelector('#ship-list [data-hull]')));
   }
   await p.click('#start');
   await p.evaluate((u) => {
@@ -130,10 +131,10 @@ async function screen(p: Page, ui: string, name: string): Promise<void> {
     else { w.player.invuln = 0; w.player.hp = 1; w.zones.push({ x: w.player.x, y: w.player.y, r: 200, t: 0.2, dur: 1 }); }
   }, ui);
   await p.waitForFunction((u) => (window as any).__recoil.phase === u, ui === 'pick' ? 'picking' : 'results', { timeout: 20000 });
-  await p.waitForTimeout(800);
+  await p.waitForTimeout(1500);
   if (ui === 'share') {
     await p.click('#to-share');
-    await p.waitForTimeout(400);
+    await p.waitForTimeout(600);
     if (name.includes('card')) {
       const src = await p.getAttribute('#s-img', 'src');
       await p.setViewportSize({ width: 1080, height: 1080 });
@@ -164,6 +165,16 @@ function stage(s: Scene): void {
   w.gun = g.loadout(w.upgrades, w.ship);
   w.wave = s.wave ?? 1;
   w.waveNew = false;
+  if (r.space) {
+    // 跳波太突然，素材會來不及；正常玩時早就分段準備好了，所以這裡直接補齊
+    r.space.now = null;
+    r.space.prepare(w.wave, r.cssW, r.cssH, r.dpr, Infinity);
+    if (s.boss) r.hole.prepare(r.kit.s, Infinity);
+    r.space.draw(r.ctx, w.wave, r.cssW, r.cssH, r.dpr, 0, 0, 9);
+    w.offer = [];
+    for (let i = 0; i < 130; i++) r.warm(w);
+    w.offer = null;
+  }
   w.score = 21600;
   w.combo = 14;
   w.comboT = 2;

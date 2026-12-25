@@ -302,7 +302,7 @@ button { font-family: inherit; }
   body.touch #coach.low { left: 16px; }
   #ship-list { flex-direction: column; gap: 12px; }
   .ship-card { flex: none; flex-direction: row; gap: 14px; padding: 16px 14px; text-align: left; }
-  .ship-card .hull-svg { width: 104px; height: 82px; margin: -6px -4px -6px -8px; }
+  .ship-card .hull-svg { width: 104px; height: 82px; margin: -6px -10px -6px -12px; }
   .ship-text { gap: 5px; }
   #s-text { display: none; }
   #s-text.need { display: block; }
