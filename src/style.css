@@ -97,7 +97,7 @@ body:not([data-phase='playing'], [data-phase='paused'], [data-phase='dying'], [d
 #banner b { --o: 5px; font-size: clamp(38px, 8vmin, 64px); font-weight: 900; line-height: 1.1; color: var(--pop); rotate: -3deg; }
 #banner.show b { animation: slam 0.32s ease-out; }
 #banner span { font-size: 18px; font-weight: 700; }
-body[data-phase='paused'] #banner { opacity: 0; }
+body:is([data-phase='paused'], [data-phase='picking']) #banner { opacity: 0; }
 #banner.boss b { color: #ff8fd2; }
 @keyframes slam { from { scale: 1.9; } 55% { scale: 0.92; } }
 #coach {
@@ -326,7 +326,7 @@ button { font-family: inherit; }
 #xp b { font-size: 16px; white-space: nowrap; }
 #xp .bar { width: 118px; margin: 0; }
 #xp .bar i { transition: transform 0.12s; }
-body[data-run='level'] :is(#score, #combo), body:not([data-run='level']) #lv-stars { display: none; }
+body[data-run='level'] :is(#score, #combo), body:not([data-run='level']) :is(#lv-stars, #ammo) { display: none; }
 body[data-run='level'] #hull { margin-top: 2px; }
 body[data-run='level'] #hull i { width: 25px; height: 13px; }
 body[data-run='level'] #wave:not(.boss) .bar i { background: var(--pop); }

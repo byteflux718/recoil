@@ -7,6 +7,16 @@ const VIEWS = { desktop: DESKTOP, portrait: PORTRAIT, landscape: LANDSCAPE };
 type G = any;
 const status = (p: Page) => p.evaluate(() => (window as G).__recoil.status);
 const cheat = (p: Page, what: string) => p.evaluate((w) => (window as G).__recoil.cheat(w), what);
+/** 升級的卡一張一張選完；選了幾張 */
+async function pickAll(p: Page, press: () => Promise<void>): Promise<number> {
+  let n = 0;
+  for (; (await state(p)).phase === 'picking' && n < 9; n++) {
+    await p.waitForSelector('#cards.armed');
+    await press();
+    await p.waitForTimeout(80);
+  }
+  return n;
+}
 /** 過了前四關，第五關玩過沒過 */
 const PLAYED = {
   version: 2, wave: 9, bosses: 3, games: 40, best: { 2: 98760 }, coins: 7, codex: ['seeker'],
@@ -101,9 +111,8 @@ async function levels(): Promise<void> {
   await cheat(p, 'levelUp');
   await phaseIs(p, 'picking');
   check('標題寫升級', (await p.textContent('#pick-h'))!.includes('升到 2 級'), await p.textContent('#pick-h'));
-  await p.waitForSelector('#cards.armed');
-  await p.locator('.card').nth(1).click();
-  check('選完接著打', (await state(p)).phase === 'playing' && (await state(p)).picked.length === 1);
+  const n = await pickAll(p, () => p.locator('.card').nth(1).click());
+  check('選完接著打', (await state(p)).phase === 'playing' && n > 0 && (await state(p)).picked.length === n, { 選了幾張: n });
 
   // 過關：星星一顆一顆亮
   await cheat(p, 'win');
@@ -154,7 +163,7 @@ async function levels(): Promise<void> {
   await p.keyboard.press('Escape');
   await p.click('#start');
   await phaseIs(p, 'playing');
-  check('回到無盡模式，不會留著關卡的資訊', (await p.isHidden('#lv-stars')) && (await p.isVisible('#score')) && (await p.isVisible('#wave .bar')) && (await status(p)) === null);
+  check('回到無盡模式，不會留著關卡的資訊', (await p.isHidden('#lv-stars')) && (await p.isHidden('#ammo')) && (await p.isVisible('#score')) && (await p.isVisible('#wave .bar')) && (await status(p)) === null);
   await p.close();
 
   // 手機：點按鈕不會開槍，沒有重擊的關卡不顯示重擊鈕，轉向後仍正常
@@ -205,8 +214,7 @@ async function levelsLook(): Promise<void> {
     await cheat(p, 'levelUp');
     await phaseIs(p, 'picking');
     await look(p, `lv-pick-${tag}`);
-    await p.waitForSelector('#cards.armed');
-    await press('.card');
+    await pickAll(p, () => press('.card'));
     await cheat(p, 'win');
     await phaseIs(p, 'verdict');
     await p.waitForTimeout(1500);

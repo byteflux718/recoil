@@ -989,7 +989,7 @@ addEventListener('keydown', (e) => {
         if (onButton) return;
         if (e.code === 'Space') controls.pressHeavy('space');
         e.preventDefault();
-      } else if (!onButton && phaseT > (phase === 'verdict' ? 0.35 : 0) && MAIN[phase]) {
+      } else if (!onButton && phaseT >= (phase === 'verdict' ? 0.35 : 0) && MAIN[phase]) {
         e.preventDefault();
         MAIN[phase]!();
         sound.unlock();

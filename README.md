@@ -1,6 +1,6 @@
 # 後座力
 
-沒有移動鍵的射擊小遊戲：開槍的後座力是唯一的推進力。往右開槍，船就往左飛。撐過一波就三選一拿強化，每局的船都不一樣。每天還有一場全世界相同的每日挑戰。
+沒有移動鍵的射擊小遊戲：開槍的後座力是唯一的推進力。往右開槍，船就往左飛。第 1 世界有十關，每關三顆星；另有打到倒下為止的無盡模式，和每天一場全世界相同的每日挑戰。撐過一波就三選一拿強化，每局的船都不一樣。
 
 線上版：https://byteflux718.github.io/recoil/
 
@@ -13,6 +13,8 @@
 | 選強化 | 點選，或按 1、2、3 | 點選 |
 | 暫停 / 重來 / 靜音 | Esc / R / M | 畫面按鈕 |
 
+- 第一次打開會直接進第 1 關，第一次開槍才開始；之後打開停在主選單。
+- 關卡：過關一顆星，另外兩顆看沒受傷、時間、子彈數或碎片。三顆分開累積，不必一次拿齊。失敗後按一下就重來。
 - 重擊輕點就能放，蓄滿更強。它會貫穿敵人、清掉身邊的敵彈，並把你高速彈開，之後要等冷卻。
 - 追獵者直線追你；砲手保持距離射擊；裂核鎖定方向後衝刺，死掉會裂成三塊。
 - 每 4 連擊倍率加一，最高 ×8；2.6 秒沒擊殺就中斷。
@@ -59,6 +61,12 @@
 | 碎片回擊 | 撿到碎片就射出追蹤彈 | 吸引範圍變小 |
 | 加固船殼 | 血量上限加一格 | 船變重，推力變小 |
 
+### 設定與存檔
+
+- 音樂、音效、手機震動、畫面震動都能分開關，音樂和音效可以調音量。iPhone 和 iPad 的瀏覽器不支援震動。
+- 進度只存在這個瀏覽器裡。設定裡可以複製備份碼，在別的裝置貼上還原；還原前會先列出兩邊的進度讓你確認。
+- 規則改版後，舊規則的最佳分數照樣留著，但和新的分開顯示。
+
 ### 頭目「奇點」
 
 每四波出現一次，一直把你往它吸；朝它開槍就能退開。
@@ -77,7 +85,9 @@ npm run build      # 產生單一檔案 dist/index.html
 npm test           # 規則測試
 npm run typecheck
 npm run balance -- desktop   # 自動玩家跑很多局，另有 mobile、cards（比較強化）、ships（比較飛船）、daily（每日挑戰）
-npm run e2e -- desktop   # 用真的瀏覽器操作一遍，另有 mobile、boss、perf、daily、share、ships，hints（提示位置）、feel（冰壺與重錘），以及不快轉的完整一局 `full touch puck`；要先 build
+npm run e2e -- desktop   # 用真的瀏覽器操作一遍，另有 mobile、boss、perf、daily、share、ships，hints（提示位置）、feel（冰壺與重錘），first（第一次開啟和舊存檔）、levels、levels-look（關卡流程和版面）、settings、backup（設定和備份），以及不快轉的完整一局 `full touch puck`；要先 build
+node scripts/soundcheck.ts sfx 舊版.html   # 每個音效蓋不蓋得過連射，可以和舊版比
+node scripts/soundcheck.ts music          # 把三首音樂和一局混音錄成 WAV，檢查接縫、破音和響度
 node scripts/feel.ts      # 量每艘船的開局手感：加速、撞牆、停下要多久
 npm run dev        # 開發伺服器
 ```
@@ -90,6 +100,10 @@ npm run dev        # 開發伺服器
   - `config.ts` 手感與難度數值，`rules.ts` 後座力和難度曲線，`ships.ts` 四艘船的數值，`handling.ts` 開局到後期的手感、煞車與路線預測，`upgrades.ts` 強化與疊加上限。
   - `world.ts` 主流程和玩家，`waves.ts` 波次、出怪、選卡，`enemies.ts` 小怪，`boss.ts` 頭目，`combat.ts` 傷害，`daily.ts` 每日挑戰的日期、種子和連結。
 - `src/render/`：Canvas 繪圖，粗線卡通風格。只讀遊戲狀態和事件。船、敵人、背景都是用程式畫的向量圖，沒有外部圖檔；美術規範、各檔案的分工和檢查工具見 `docs/ART.md`。
-- `src/app/`：輸入、音效合成、強化卡、選船、開始畫面示範。`progress.ts` 解鎖與連續天數，`storage.ts` 存檔，`scorecard.ts` 成績圖，`share.ts` 分享。
-- 存檔放在瀏覽器的 localStorage，逐欄檢查，壞掉的欄位用預設值。
+- `src/app/`：輸入、強化卡、選船、開始畫面示範，`scorecard.ts` 成績圖，`share.ts` 分享。
+  - `campaign-data.ts` 是介面取用關卡規則的唯一入口；`campaign-ui.ts` 地圖、開始前、結算的內容。
+  - `sound/`：`sound.ts` 音效和總開關，`score.ts` 三首曲子的樂譜，`synth.ts` 樂器音色，`music.ts` 排程和加層，`tension.ts` 算戰況多緊張。沒有音檔，全部即時合成。
+  - `settings.ts`、`settings-ui.ts` 設定，`haptics.ts` 手機震動。
+  - `progress.ts` 進度的格式、升級和解鎖，`storage.ts` 讀寫，`backup.ts` 備份碼。
+- 存檔放在瀏覽器的 localStorage，逐欄檢查，壞掉的欄位用預設值。改格式時把 `SAVE_VERSION` 加一，在 `UPGRADES` 加一步，舊的步驟不要改。第一版的存檔只讀不寫，永遠留著。
 - `src/main.ts`：主迴圈和畫面切換。

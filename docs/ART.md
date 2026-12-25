@@ -96,7 +96,7 @@
 ```sh
 node scripts/snap.ts [cast|boss|scene|icons]    # 角色、頭目、背景、圖示的總覽圖
 node scripts/motion.ts [ship|foe|boss] [reduced] # 逐格動作：同一個角色連續十三格排成一列
-node scripts/compare.ts - [場面名稱開頭]          # 把遊戲擺成固定場面截圖；第一個參數改成 舊版=某個.html 就會併排
+node scripts/compare.ts - [場面名稱開頭]          # 把遊戲擺成固定場面截圖；第一個參數改成 舊版=某個.html 就會併排。介面是 ui-、關卡和設定是 new- 開頭
 node scripts/frames.ts phone 3 dist/index.html   # 最混亂場面的每秒張數和最長停頓，可以放好幾個檔案輪流量
 node scripts/startup.ts dist/index.html          # 開啟速度、停頓、畫布記憶體
 node scripts/drawcost.ts dist/index.html layers  # 每一層各花幾毫秒
