@@ -3,14 +3,14 @@ import { addEnemy } from './combat.ts';
 import { BOSS, CAMP, OPENING, REF_AREA, SPAWN, WAVE, type SpawnKind } from './config.ts';
 import { circlesHit, clamp, difficulty } from './rules.ts';
 import { Rng } from './rng.ts';
-import type { World } from './types.ts';
+import type { Warning, World } from './types.ts';
 import { drawOffer, isUpgrade, loadout } from './upgrades.ts';
 
 export const isBossWave = (wave: number) => wave % WAVE.bossEvery === 0;
 export const waveLength = (wave: number) => Math.min(WAVE.max, WAVE.base + WAVE.grow * (wave - 1));
 
 /** 打倒頭目後難度直接往前跳，不只跟著時間走 */
-export const threat = (world: World) => world.t + world.bossesDown * 12;
+export const threat = (world: World) => world.course?.level.threat ?? world.t + world.bossesDown * 12;
 
 /** 每日挑戰選敵人種類時用的難度：只看第幾波，所以每個人都一樣 */
 export function plannedThreat(wave: number): number {
@@ -123,13 +123,16 @@ function stepBossAdds(world: World, dt: number): void {
   if (world.enemies.length - 1 + world.warnings.length < BOSS.adds.max) addWarning(world, 'seeker', nextBeat(world));
 }
 
-function stepWarnings(world: World, dt: number): void {
+export function stepWarnings(world: World, dt: number): void {
   const p = world.player;
   world.warnings = world.warnings.filter((m) => {
     m.t -= dt;
     if (m.t > 0) return true;
     // 預告結束時玩家剛好在上面：等玩家離開才真的出現
-    if (circlesHit(m.x, m.y, SPAWN.holdDist, p.x, p.y, 0)) return true;
+    if (circlesHit(m.x, m.y, SPAWN.holdDist, p.x, p.y, 0)) {
+      if (world.course) moveWarning(world, m, dt);
+      return true;
+    }
     const e = addEnemy(world, m.kind, m.x, m.y);
     e.hp = Math.round(e.hp * difficulty(threat(world)).tough);
     world.events.push({ type: 'spawn', x: m.x, y: m.y, kind: m.kind });
@@ -137,8 +140,19 @@ function stepWarnings(world: World, dt: number): void {
   });
 }
 
+/** 關卡裡玩家擋在出口上兩秒，就換到這一關離玩家最遠的出口。敵人才不會永遠出不來 */
+function moveWarning(world: World, m: Warning, dt: number): void {
+  m.held = (m.held ?? 0) + dt;
+  if (m.held < 2) return;
+  const p = world.player;
+  const spots = (world.course!.level.script ?? []).flatMap((g) => g.foes);
+  const far = spots.reduce((a, b) => (Math.hypot(b[1] - p.x, b[2] - p.y) > Math.hypot(a[1] - p.x, a[2] - p.y) ? b : a));
+  Object.assign(m, { x: far[1], y: far[2], t: SPAWN.warn, held: 0 });
+  world.events.push({ type: 'warn', x: m.x, y: m.y, kind: m.kind });
+}
+
 /** 貼著牆待在同一塊太久，就在腳下預告一次轟炸，逼玩家往牆開槍離開 */
-function stepCamping(world: World, dt: number): void {
+export function stepCamping(world: World, dt: number): void {
   const p = world.player;
   const edge = Math.min(p.x, p.y, world.w - p.x, world.h - p.y);
   if (edge > CAMP.edge || Math.hypot(p.x - p.campX, p.y - p.campY) > CAMP.roam) {

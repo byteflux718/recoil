@@ -2,10 +2,14 @@ import type { EnemyKind, SpawnKind } from './config.ts';
 import type { Rng } from './rng.ts';
 import type { ShipId } from './ships.ts';
 import type { CardId, Loadout, Upgrades } from './upgrades.ts';
+import type { Growth, LevelResult } from './campaign.ts';
+import type { Block, BlockKind, Level, Wind } from './levels.ts';
 
 /** px/py 是上一步的位置，給繪圖內插用。 */
 export interface Body {
   x: number; y: number; px: number; py: number; vx: number; vy: number; r: number;
+  /** 剛從第幾個傳送門出來；離開它之前不會又被傳回去 */
+  gate?: number;
 }
 export interface Player extends Body {
   aim: number;
@@ -98,9 +102,66 @@ export interface Mine {
 export interface Flame {
   x: number; y: number; life: number;
 }
+/** 場上還在的一塊地形；箱子會少血 */
+export type LiveBlock = Block & { life: number; flash: number };
+export interface Gate {
+  x: number; y: number;
+  /** 另一邊是第幾個 */
+  to: number;
+}
+/** 給敵人找路用：每一格走到玩家要多遠、下一格是哪裡 */
+export interface Nav {
+  cols: number; rows: number;
+  /** 進到這一格的代價；0 是不能走 */
+  toll: number[];
+  cost: number[];
+  next: number[];
+}
+export interface Terrain {
+  blocks: LiveBlock[];
+  winds: readonly Wind[];
+  gates: Gate[];
+  nav: Nav;
+  /** 多久後重算路線 */
+  navT: number;
+}
+/** 護送的貨艙：沿路線走，s 是走了多遠 */
+export interface Cargo extends Body {
+  s: number;
+  length: number;
+  hp: number;
+  maxHp: number;
+  /** 被子彈推出來的額外速度 */
+  boost: number;
+  /** 剛被打到，短時間內不會再受傷 */
+  safe: number;
+  angle: number;
+}
+/** 正在玩的關卡。介面不要直接讀，用 campaign.ts 的 levelStatus() */
+export interface Course {
+  level: Level;
+  t: number;
+  shots: number;
+  hurts: number;
+  shards: number;
+  /** 剩下的子彈；沒有限制時是 Infinity */
+  ammo: number;
+  /** 下一組要出現的敵人，以及距離上一組幾秒 */
+  group: number;
+  groupT: number;
+  cargo: Cargo | null;
+  /** 子彈用完後過了幾秒，以及停住了幾秒 */
+  dryT: number;
+  stillT: number;
+  /** 大於 0 是已經達成目標，正在播收尾 */
+  outro: number;
+  result: LevelResult | null;
+}
 export type WavePhase = 'fight' | 'clear' | 'pick';
 export interface Warning {
   x: number; y: number; kind: SpawnKind; t: number;
+  /** 關卡裡玩家擋在出口太久就換地方，不會永遠出不來 */
+  held?: number;
 }
 export interface Input {
   aim: number;
@@ -143,7 +204,23 @@ export type GameEvent =
   | { type: 'bossTell'; x: number; y: number; mode: BossMode }
   | { type: 'bossRing'; x: number; y: number }
   | { type: 'bossRage'; x: number; y: number }
-  | { type: 'bossDown'; x: number; y: number; score: number };
+  | { type: 'bossDown'; x: number; y: number; score: number }
+  /** 撞到或打到地形。who：ship 船、shot 自己的子彈、foe 敵人或敵彈 */
+  | { type: 'block'; kind: BlockKind; who: 'ship' | 'shot' | 'foe'; x: number; y: number; nx: number; ny: number; speed: number }
+  | { type: 'crateBreak'; x: number; y: number }
+  /** 穿過傳送門；x、y 是進去的地方 */
+  | { type: 'portal'; who: 'ship' | 'shot' | 'foe'; x: number; y: number; toX: number; toY: number }
+  /** 子彈推到貨艙 */
+  | { type: 'cargoPush'; x: number; y: number }
+  | { type: 'cargoHurt'; x: number; y: number; hp: number }
+  /** 剩最後幾發、用完了 */
+  | { type: 'ammoLow'; left: number }
+  | { type: 'ammoOut' }
+  /** 目標達成，開始收尾；收尾結束才有 levelEnd */
+  | { type: 'goal'; x: number; y: number }
+  | { type: 'levelEnd'; result: LevelResult }
+  /** 升到第幾級；接著會有 offer */
+  | { type: 'levelUp'; x: number; y: number; level: number };
 
 export interface World {
   w: number;
@@ -189,5 +266,10 @@ export interface World {
   /** 依選擇順序 */
   picked: CardId[];
   gun: Loadout;
+  /** 牆、風場、傳送門；無盡模式沒有 */
+  terrain: Terrain | null;
+  course: Course | null;
+  /** 經驗值；不能升級時是 null */
+  growth: Growth | null;
   events: GameEvent[];
 }

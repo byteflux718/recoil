@@ -1,16 +1,23 @@
 import { EASE, SHIP } from './config.ts';
 import { applyRecoil, clamp, lerp } from './rules.ts';
-import type { World } from './types.ts';
+import { collide } from './terrain.ts';
+import type { Body, World } from './types.ts';
 import { thrust } from './upgrades.ts';
 
 /** 重錘輕點一下：傷害很低，但推力夠閃開；兩次開砲至少隔 cd 秒 */
 export const TAP = { dmg: 0.2, push: 0.35, cd: 0.2 };
 
+/** 開局後第 t 秒放開了多少，0 到 1 */
+function loosen(t: number): number {
+  const k = clamp((t - EASE.hold) / EASE.span, 0, 1);
+  return k * k * (3 - 2 * k);
+}
+
 /** 這一刻的操控手感：隨這局的時間從 start 平滑放開到完整數值，所以不會突然變快。示範永遠用開局手感。 */
 export function handling(world: World): { push: number; cap: number; drag: number; coast: number } {
   const { gun } = world;
-  const t = world.demo ? 0 : clamp((world.t - EASE.hold) / EASE.span, 0, 1);
-  const k = t * t * (3 - 2 * t);
+  // 關卡整關用同一個手感，解謎才算得準
+  const k = world.course ? world.course.level.ease : world.demo ? 0 : loosen(world.t);
   const { start } = gun;
   return {
     push: lerp(start.push, 1, k), cap: gun.speedCap * lerp(start.cap, 1, k),
@@ -33,26 +40,33 @@ export function forecast(world: World): { x: number; y: number }[] {
   const { player: p, gun } = world;
   const out: { x: number; y: number }[] = [];
   const hand = handling(world);
-  const v = { vx: p.vx, vy: p.vy };
+  const v: Body = { x: p.x, y: p.y, px: p.x, py: p.y, vx: p.vx, vy: p.vy, r: SHIP.r };
   if (gun.windup) {
     if (p.wind === 0) return out;
     applyRecoil(v, p.aim, gun.recoil * lerp(TAP.push, 1, p.wind) * hand.push, hand.cap);
   } else if (world.ship !== 'puck' || Math.hypot(v.vx, v.vy) < 70) return out;
   const dt = 0.08;
   const keep = Math.exp(-(gun.windup ? hand.drag : hand.coast) * dt);
-  let { x, y } = p;
   for (let i = 0; i < 13; i++) {
-    x += v.vx * dt;
-    y += v.vy * dt;
+    // 有地形時分小步走，才不會跳過牆
+    const { terrain } = world;
+    for (let n = terrain ? 4 : 1, j = 0; j < n; j++) {
+      v.px = v.x;
+      v.py = v.y;
+      v.x += (v.vx * dt) / n;
+      v.y += (v.vy * dt) / n;
+      if (terrain) collide(terrain, v, gun.bounce);
+    }
     v.vx *= keep;
     v.vy *= keep;
     for (const [axis, size] of [['x', world.w], ['y', world.h]] as const) {
-      const at = axis === 'x' ? x : y;
+      const at = v[axis];
       const fix = at < SHIP.r ? 2 * SHIP.r - at : at > size - SHIP.r ? 2 * (size - SHIP.r) - at : at;
       if (fix === at) continue;
-      if (axis === 'x') { x = fix; v.vx *= -gun.bounce; } else { y = fix; v.vy *= -gun.bounce; }
+      v[axis] = fix;
+      v[axis === 'x' ? 'vx' : 'vy'] *= -gun.bounce;
     }
-    out.push({ x, y });
+    out.push({ x: v.x, y: v.y });
   }
   return out;
 }

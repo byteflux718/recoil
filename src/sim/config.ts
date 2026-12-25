@@ -113,3 +113,31 @@ export const EASE = { hold: 6, span: 48 };
 
 /** 強化疊加後的硬上限 */
 export const CAP = { pellets: 5, recoil: 230, shots: 160, flames: 60, mines: 4 };
+
+/** 升到第二級要 first 點經驗，之後每一級多 step 點。一個碎片一點 */
+export const XP = { first: 10, step: 5 };
+
+export const TERRAIN = {
+  /** 反彈牆：彈開時的倍率和最低速度 */
+  bumper: { keep: 1.15, min: 240 },
+  spikeKeep: 0.5,
+  crateHp: 6,
+  gateR: 30,
+  /** 風場：除了船本身的阻力，再多一點拉向風速的力 */
+  windGrip: 0.8,
+  /** 有地形時敵彈最多活幾秒，不然會在反彈牆之間飛不完 */
+  shotLife: 7,
+  /** 找路的格子大小、敵人離牆至少多遠、多久重算一次 */
+  cell: 20, clearance: 20, rethink: 0.25,
+};
+
+export const COURSE = {
+  exitR: 34,
+  /** 達成目標後的收尾秒數；頭目要等牠炸完 */
+  outro: 0.7, bossOutro: 1.7,
+  /** 子彈用完：停住這麼久，或最多再等這麼久，就算失敗 */
+  still: 0.7, dry: 8, stillSpeed: 22,
+  ammoLow: 5,
+  /** 貨艙：半徑、被子彈推的比例、額外速度的上限和衰減、受傷後的安全秒數 */
+  cargo: { r: 22, push: 0.42, boost: 150, fade: 1.3, safe: 1.1 },
+};

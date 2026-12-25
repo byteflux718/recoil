@@ -1,5 +1,6 @@
 import { BOSS, COMBO, ENEMY, SHARD, SHIP, SPLITTER, type EnemyKind } from './config.ts';
 import { SHIPS } from './ships.ts';
+import { blastCrates, sees } from './terrain.ts';
 import { applyRecoil, circlesHit, clamp, multiplier } from './rules.ts';
 import type { Body, Enemy, GameEvent, World } from './types.ts';
 
@@ -125,6 +126,7 @@ export function registerKill(world: World): void {
 export function hurtPlayer(world: World, fromX: number, fromY: number): void {
   const p = world.player;
   p.hp--;
+  if (world.course) world.course.hurts++;
   p.charging = false;
   p.charge = 0;
   if (p.hp <= 0) {
@@ -145,8 +147,9 @@ export function ownBlast(world: World, x: number, y: number, r: number, dmg: num
   const p = world.player;
   world.events.push({ type: 'blast', x, y, r, own: true });
   for (const e of world.enemies) {
-    if (e.hp > 0 && circlesHit(x, y, r, e.x, e.y, e.r)) damage(world, e, dmg, Math.atan2(e.y - y, e.x - x), true);
+    if (e.hp > 0 && circlesHit(x, y, r, e.x, e.y, e.r) && sees(world.terrain, x, y, e.x, e.y)) damage(world, e, dmg, Math.atan2(e.y - y, e.x - x), true);
   }
+  blastCrates(world, x, y, r, dmg);
   for (const b of world.enemyShots) if (circlesHit(x, y, r, b.x, b.y, b.r)) b.dead = true;
   const d = Math.hypot(p.x - x, p.y - y);
   if (d < r) applyRecoil(p, Math.atan2(y - p.y, x - p.x), push * (1 - (d / r) * 0.6), SHIP.hardCap);
@@ -156,5 +159,8 @@ export function ownBlast(world: World, x: number, y: number, r: number, dmg: num
 export function blastPlayer(world: World, x: number, y: number, r: number): void {
   const p = world.player;
   world.events.push({ type: 'blast', x, y, r, own: false });
-  if (!world.over && !world.demo && p.invuln <= 0 && circlesHit(x, y, r, p.x, p.y, SHIP.hitR * 0.5)) hurtPlayer(world, x, y);
+  // 躲在地形後面就炸不到；擋下爆炸的箱子會碎
+  const safe = !sees(world.terrain, x, y, p.x, p.y);
+  blastCrates(world, x, y, r, 99);
+  if (!world.over && !world.demo && !safe && p.invuln <= 0 && circlesHit(x, y, r, p.x, p.y, SHIP.hitR * 0.5)) hurtPlayer(world, x, y);
 }

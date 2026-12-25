@@ -18,7 +18,7 @@ export function steer(e: Enemy, tx: number, ty: number, max: number): void {
 
 /** 砲手：維持距離、繞著玩家橫移，開火前停下並亮出瞄準線。 */
 export function stepGunner(
-  world: World, e: Enemy, dx: number, dy: number, dist: number, rate: number, fan: number, speed: number, dt: number,
+  world: World, e: Enemy, dx: number, dy: number, dist: number, rate: number, fan: number, speed: number, dt: number, clear = true,
 ): void {
   e.timer -= dt;
   const toP = Math.atan2(dy, dx);
@@ -29,7 +29,8 @@ export function stepGunner(
     const ty = (dy / dist) * radial * v + (dx / dist) * e.spin * v * 0.6;
     steer(e, tx, ty, 320 * dt);
     e.angle = turnToward(e.angle, toP, 5 * dt);
-    if (e.timer <= 0) {
+    // 中間有牆就先繞過去，看得到才瞄準
+    if (e.timer <= 0 && clear) {
       e.state = 'aim';
       e.timer = GUNNER.windup;
     }
@@ -56,13 +57,16 @@ export function stepGunner(
 }
 
 /** 裂核：漂浮，鎖定方向後直線衝刺；死掉裂成小碎核。 */
-export function stepSplitter(world: World, e: Enemy, dx: number, dy: number, speed: number, dt: number): void {
+export function stepSplitter(world: World, e: Enemy, dx: number, dy: number, speed: number, dt: number, clear = true): void {
   e.timer -= dt;
   if (e.state === 'move') {
     e.angle += 0.7 * e.spin * dt;
     const s = Math.hypot(e.vx, e.vy) || 1;
-    steer(e, (e.vx / s) * 70, (e.vy / s) * 70, 300 * dt);
-    if (e.timer <= 0) {
+    // 平常隨便漂；中間有牆時改往玩家的方向繞
+    const d = Math.hypot(dx, dy) || 1;
+    if (clear) steer(e, (e.vx / s) * 70, (e.vy / s) * 70, 300 * dt);
+    else steer(e, (dx / d) * 95, (dy / d) * 95, 300 * dt);
+    if (e.timer <= 0 && clear) {
       e.state = 'aim';
       e.timer = SPLITTER.aim / Math.min(1.4, speed);
       e.angle = Math.atan2(dy, dx);
