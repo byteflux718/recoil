@@ -1,0 +1,17 @@
+<!doctype html>
+<!-- 開發用：npm run dev 後開 /scripts/level.html?level=4&ship=puck，可以直接玩某一關。說明見 level-view.ts -->
+<html lang="zh-Hant">
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no" />
+<title>關卡檢視</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #160f2e; }
+  canvas { display: block; width: 100vw; height: 100vh; touch-action: none; user-select: none; }
+  #note { position: fixed; left: 8px; top: 6px; font: 700 13px system-ui, 'Noto Sans CJK TC', sans-serif; color: #fffdf6; text-shadow: 0 0 4px #160f2e, 0 0 4px #160f2e; pointer-events: none; white-space: pre; }
+  #heavy { position: fixed; right: 14px; bottom: 14px; width: 76px; height: 76px; border-radius: 50%; opacity: 0.35; }
+</style>
+<canvas id="c"></canvas>
+<div id="note"></div>
+<button id="heavy">重擊</button>
+<script type="module" src="./level-view.ts"></script>
+</html>

@@ -90,7 +90,7 @@ export function difficulty(t: number): Difficulty {
     fireRate: Math.min(2, 1 + t / 200),
     fanShots: t < 100 ? 1 : t < 180 ? 3 : 5,
     pairChance: clamp((t - 30) / 170, 0, 0.65),
-    tough: 1 + Math.max(0, t - 120) / 80,
+    tough: 1 + Math.max(0, t - 110) / 60,
     weights: {
       seeker: 1,
       gunner: t < 12 ? 0 : clamp(0.35 + (t - 12) / 90, 0, 0.75),

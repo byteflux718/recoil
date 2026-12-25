@@ -9,6 +9,7 @@ import type { Effects } from './effects.ts';
 import { disc, fill, line, P, sheet, Sheet, squash, stamp, star, TAU, type G, type Sprite } from './ink.ts';
 import { COLOR, FOE, OUT, WHITE } from './palette.ts';
 import { Backdrop, isBossWave, sceneFor, type SceneId } from './scenery.ts';
+import { TerrainArt } from './terrain.ts';
 
 const MARGIN = 8;
 const FONT = '"PingFang TC", "Noto Sans TC", "Noto Sans CJK TC", "Microsoft JhengHei", system-ui, sans-serif';
@@ -45,6 +46,7 @@ export class Renderer {
   private back = new Backdrop();
   private troupe = new Troupe();
   private boss = new BossActor();
+  private terrain = new TerrainArt();
   /** 敵彈各個角度排成一條，直接對齊像素貼上 */
   private pearls: HTMLCanvasElement | null = null;
   private pearlK = 0;
@@ -88,6 +90,8 @@ export class Renderer {
   }
   /** 這一刻該顯示哪個背景。頭目發怒就換成紅色的暴風，打倒後維持到這一波結束 */
   private sceneOf(world: World): SceneId {
+    const own = world.course?.level.scene;
+    if (own && !this.scene) return own === 'storm' && world.boss?.boss?.rage ? 'stormRage' : own;
     this.stormy = isBossWave(world.wave) && (world.boss ? world.boss.boss!.rage : this.stormy);
     return this.scene ?? sceneFor(world.wave, this.stormy);
   }
@@ -191,6 +195,7 @@ export class Renderer {
     this.toField(ox, oy);
     ctx.lineJoin = ctx.lineCap = 'round';
     fx.grid.draw(ctx, '#a99fe0');
+    this.terrain.draw(ctx, world, this.flip, fx.reduced ? 0 : o.time);
     this.drawTrail(fx, world.ship === 'puck');
     this.drawFlames(world, o);
     this.drawZones(world, o);

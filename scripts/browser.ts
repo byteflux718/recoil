@@ -57,8 +57,13 @@ export const state = (p: Page) =>
   });
 export const phaseIs = (p: Page, phase: string, timeout = 60000) =>
   p.waitForFunction((x) => (window as any).__recoil.phase === x, phase, { timeout });
-/** 這一波馬上結束，不用等 */
-export const endWave = (p: Page) => p.evaluate(() => { const w = (window as any).__recoil.world; w.player.invuln = 5; w.waveT = 0; });
+/** 這一波馬上結束，不用等；清場時補一次升級，下一波開始前就會出卡 */
+export const endWave = async (p: Page) => {
+  await p.evaluate(() => { const w = (window as any).__recoil.world; w.player.invuln = 5; w.waveT = 0; });
+  await p.waitForFunction(() => (window as any).__recoil.world.phase === 'clear');
+  // 剩下的碎片拿掉，才會剛好只升一級
+  await p.evaluate(() => { const w = (window as any).__recoil.world; w.shards.length = 0; if (w.growth) Object.assign(w.growth, { xp: 0, pending: 1 }); });
+};
 /**
  * 記下每一槍的遊戲時間和之後的最高船速，並讓場上一直沒有敵人，船放在中央不動。
  * 檢查「有沒有開槍、有沒有被推動」時用它：看遊戲裡發生的事，不看過了幾毫秒，機器忙的時候也不會誤判。

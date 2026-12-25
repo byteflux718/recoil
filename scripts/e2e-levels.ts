@@ -1,4 +1,4 @@
-// 關卡、第一次開啟、設定和備份的瀏覽器檢查。由 e2e.ts 載入。關卡用假資料，只檢查介面。
+// 關卡、第一次開啟、設定和備份的瀏覽器檢查。由 e2e.ts 載入。只檢查介面，不檢查關卡難度。
 import type { Page } from 'playwright';
 import { check, DESKTOP, finish, LANDSCAPE, look, open, phaseIs, PORTRAIT, saved, shot, state } from './browser.ts';
 

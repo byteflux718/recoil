@@ -10,7 +10,7 @@ import { SHIP_IDS, SHIPS, type ShipId } from '../src/sim/ships.ts';
 import type { Input, World } from '../src/sim/types.ts';
 import { forecast, handling, ramSpeedNow, thrustNow } from '../src/sim/handling.ts';
 import { loadout, MAX_LEVEL, noUpgrades, thrust, UPGRADE_IDS, type Upgrades } from '../src/sim/upgrades.ts';
-import { waveLength } from '../src/sim/waves.ts';
+import { choose, waveLength } from '../src/sim/waves.ts';
 import { createWorld, step } from '../src/sim/world.ts';
 
 const FIRST_BOSS = Array.from({ length: WAVE.bossEvery - 1 }, (_, i) => waveLength(i + 1)).reduce((a, b) => a + b);
@@ -80,15 +80,21 @@ describe('每日挑戰的內容', () => {
       const w = createDailyWorld(day);
       const seen: string[] = [];
       const known = new Set<object>();
-      while (!w.offer) {
+      let offer = null;
+      while (w.wave < 4) {
         w.player.invuln = 9;
+        if (w.offer) {
+          offer ??= w.offer;
+          choose(w, 0);
+        }
         step(w, input(w), STEP);
-        for (const m of w.warnings) if (!known.has(m)) {
+        // 出怪順序只比第一波：後面每一波從第幾批開始要看清得多快
+        for (const m of w.wave === 1 ? w.warnings : []) if (!known.has(m)) {
           known.add(m);
           seen.push(m.kind);
         }
       }
-      return { seen, offer: w.offer };
+      return { seen, offer };
     };
     for (let i = 0; i < 4; i++) {
       const a = kinds(() => idle, FIRST_DAY + i);
@@ -96,7 +102,9 @@ describe('每日挑戰的內容', () => {
       const n = Math.min(a.seen.length, b.seen.length);
       expect(n).toBeGreaterThan(5);
       expect(b.seen.slice(0, n)).toEqual(a.seen.slice(0, n));
-      expect(b.offer).toEqual(a.offer);
+      // 不動的人升不了級；兩種打法都升級時，第一次的卡一樣
+      expect(b.offer).toHaveLength(3);
+      expect(kinds(skilledBot(9, 0.3, 0.2), FIRST_DAY + i).offer).toEqual(b.offer);
     }
   });
 

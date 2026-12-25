@@ -1,5 +1,6 @@
 import { BOSS, ENEMY } from './config.ts';
 import { addEnemy, blastPlayer } from './combat.ts';
+import { blastCrates } from './terrain.ts';
 import { steer } from './enemies.ts';
 import { clamp } from './rules.ts';
 import type { BossMode, BossState, Enemy, World } from './types.ts';
@@ -11,7 +12,7 @@ import { thrustNow } from './handling.ts';
  * - 深吸：吸力大增，同時亮出爆炸範圍，結束時引爆。
  * - 低血量：吸力變強、環形彈幕連射兩圈，並多一招追著玩家的連環轟炸。
  */
-export function spawnBoss(world: World): void {
+export function spawnBoss(world: World, hp: number = ENEMY.boss.hp): void {
   const p = world.player;
   const level = world.bossesDown + 1;
   const spots = [[0.5, 0.5], [0.3, 0.35], [0.7, 0.35], [0.3, 0.65], [0.7, 0.65]].map(([a, b]) => {
@@ -22,7 +23,7 @@ export function spawnBoss(world: World): void {
   // 中央夠遠就用中央，不然挑離玩家最遠的點
   const at = spots[0]!.d >= BOSS.minDist ? spots[0]! : spots.reduce((a, b) => (b.d > a.d ? b : a));
   const e = addEnemy(world, 'boss', at.x, at.y);
-  e.hp = Math.round(ENEMY.boss.hp * (1 + BOSS.hpGrow * (level - 1)));
+  e.hp = Math.round(hp * (1 + BOSS.hpGrow * (level - 1)));
   e.boss = {
     mode: 'intro', last: 'intro', t: BOSS.intro, dur: BOSS.intro, maxHp: e.hp, level, rage: false,
     gap: 0, step: 0, pull: 0, goalX: at.x, goalY: at.y,
@@ -66,6 +67,8 @@ export function stepBoss(world: World, e: Enemy, dt: number): void {
     world.events.push({ type: 'bossRage', x: e.x, y: e.y });
   }
 
+  // 擋路的箱子直接壓碎
+  blastCrates(world, e.x, e.y, e.r, 99);
   // 慢慢漂向場地中段的隨機點；出招時停下
   const gx = b.goalX - e.x;
   const gy = b.goalY - e.y;
