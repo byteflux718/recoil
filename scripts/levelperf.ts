@@ -1,10 +1,12 @@
 // 關卡裡能畫幾張，和無盡模式比：同一個打包檔，船一直開火轉圈、不會死，量第 6 秒開始的 6 秒。
-// 用法：node scripts/levelperf.ts <phone|desktop> [輪數]。不要和別的工作同時跑。
+// 用法：node scripts/levelperf.ts <phone|desktop> [輪數] [解析度倍數]。不要和別的工作同時跑。
+// 平常會頂到螢幕的 60 張；倍數給 5 之類的大數字，畫不滿 60 張時才比得出哪個比較重。
 import { resolve } from 'node:path';
 import { chromium } from 'playwright';
 
-const [where = 'phone', rounds = '1'] = process.argv.slice(2);
-const view = where === 'phone' ? { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 } : { viewport: { width: 1440, height: 900 } };
+const [where = 'phone', rounds = '1', dpr] = process.argv.slice(2);
+const view: { viewport: { width: number; height: number }; deviceScaleFactor?: number } = where === 'phone' ? { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 } : { viewport: { width: 1440, height: 900 } };
+if (dpr) view.deviceScaleFactor = Number(dpr);
 const SCENES = ['w1-8', 'w1-9', 'w1-10', '無盡第 3 波', '無盡頭目'];
 const got: Record<string, string[]> = {};
 const browser = await chromium.launch();
@@ -16,11 +18,11 @@ for (let i = 0; i < Number(rounds); i++) {
       localStorage.setItem('recoil.settings', JSON.stringify({ version: 1, music: false, sfx: false }));
     });
     await p.goto(`file://${resolve('dist/index.html')}#debug&seed=7`);
-    const r = await p.evaluate(async (scene) => {
+    const r = await p.evaluate(async ({ scene, dpr }) => {
       const g = (window as any).__recoil;
       const sleep = (ms: number) => new Promise((f) => setTimeout(f, ms));
       // 掉幀時會自動降解析度，鎖住才比得出來
-      const top = g.renderer.maxDpr;
+      const top = dpr ?? g.renderer.maxDpr;
       Object.defineProperty(g.renderer, 'maxDpr', { get: () => top, set: () => {} });
       if (scene.startsWith('w1')) g.startLevel(scene);
       else {
@@ -56,7 +58,7 @@ for (let i = 0; i < Number(rounds); i++) {
       const mean = (k: string) => g.frames.reduce((s: number, f: any) => s + f[k], 0) / g.frames.length;
       clearInterval(spin);
       return { fps, sim: mean('sim'), draw: mean('draw'), foes: foes / n, phase: g.phase };
-    }, scene);
+    }, { scene, dpr: dpr ? Number(dpr) : null });
     (got[scene] ??= []).push(`${r.fps.toFixed(1)} 張/秒（規則 ${r.sim.toFixed(1)}、繪圖 ${r.draw.toFixed(1)} 毫秒，平均 ${r.foes.toFixed(1)} 隻${r.phase === 'playing' ? '' : `，停在 ${r.phase}`}）`);
     await p.close();
   }
