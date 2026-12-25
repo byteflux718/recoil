@@ -256,9 +256,8 @@ function mine(g: G, awake: boolean): void {
   else line(g, 'M-2 5H2', OUT, 1.8);
 }
 const jag = (i: number) => [1, 0.78, 1.12, 0.84, 0.98, 0.74, 1.08, 0.86, 1.02, 0.8][i % 10]!;
-const [DOT, SPLASH, CORE] = [star(8, 15, 30, 0.2), star(10, 25, 50, 0.1, jag), star(10, 17, 33, 0.1, jag)];
 /** 炸完剩下的一圈碎片：十根往外指的尖角，中間是空的 */
-const SHELL = (() => {
+function shards(): Path2D {
   const p = new Path2D();
   for (let i = 0; i < 10; i++) {
     const a = 0.1 + (i / 10) * 6.2832;
@@ -270,16 +269,20 @@ const SHELL = (() => {
     p.closePath();
   }
   return p;
-})();
+}
+const blastShapes = () => ({ dot: star(8, 15, 30, 0.2), splash: star(10, 25, 50, 0.1, jag), core: star(10, 17, 33, 0.1, jag), shell: shards() });
+/** 第一次爆炸才建立：測試會在沒有畫布的環境載入這個檔案 */
+let blast: ReturnType<typeof blastShapes> | null = null;
 const BOOM: Record<BoomTint, string> = { pop: COLOR.pop, blue: COLOR.flame, ash: '#cfc4fb', boss: FOE.boss[0] };
 /** 漫畫爆炸：0 亮點、1 炸開、2 只剩中空的一圈，看得到後面。形狀簡單，直接畫比貼大圖便宜 */
 export function drawBoom(g: G, frame: 0 | 1 | 2, tint: BoomTint): void {
-  if (frame === 0) return ink(g, DOT, WHITE, undefined, undefined, 3);
+  const { dot, splash, core, shell } = (blast ??= blastShapes());
+  if (frame === 0) return ink(g, dot, WHITE, undefined, undefined, 3);
   if (frame === 1) {
-    ink(g, SPLASH, BOOM[tint], undefined, undefined, 3.4);
-    return fill(g, CORE, WHITE);
+    ink(g, splash, BOOM[tint], undefined, undefined, 3.4);
+    return fill(g, core, WHITE);
   }
-  ink(g, SHELL, BOOM[tint], undefined, undefined, 2.6);
+  ink(g, shell, BOOM[tint], undefined, undefined, 2.6);
 }
 function puff(g: G, a: string, b: string): void {
   const p = new Path2D();
