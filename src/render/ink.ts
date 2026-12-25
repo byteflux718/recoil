@@ -36,6 +36,18 @@ export function star(n: number, r0: number, r1: number, turn = 0, jag: (i: numbe
   p.closePath();
   return p;
 }
+/** 雲朵形：一圈大小不一的圓鼓起來。大面積的爆炸和底板都用它，不用尖角 */
+export function puffy(n: number, a: number, b: number, bump: number, seed = 1): Path2D {
+  const p = oval(0, 0, a, b);
+  for (let i = 0; i < n; i++) {
+    // 間距和大小都不規則，才不會像一朵花
+    const t = ((i + 0.75 * pick(i, seed)) / n) * TAU;
+    const r = bump * (0.55 + 0.95 * pick(i, seed + 1));
+    p.moveTo(Math.cos(t) * a + r, Math.sin(t) * b);
+    p.arc(Math.cos(t) * a, Math.sin(t) * b, r, 0, TAU);
+  }
+  return p;
+}
 /** 固定的假亂數，0 到 1 */
 export const pick = (i: number, s: number): number => {
   const v = Math.sin(i * 127.1 + s * 311.7) * 43758.5453;

@@ -1,8 +1,8 @@
 import { drawHull } from '../render/hulls.ts';
 import { drawIcon } from '../render/icons.ts';
-import { fill, line, pill, star } from '../render/ink.ts';
+import { fill, line, pill, puffy } from '../render/ink.ts';
 import { COLOR, FOE, OUT, WHITE } from '../render/palette.ts';
-import { postcard } from '../render/scenery.ts';
+import { postcard, sceneFor } from '../render/scenery.ts';
 import type { ShipId } from '../sim/ships.ts';
 import { UPGRADE_IDS, type Upgrades } from '../sim/upgrades.ts';
 import { CARDS } from './cards.ts';
@@ -73,18 +73,14 @@ export function drawScoreCard(r: RunSummary): HTMLCanvasElement {
 
   c.lineJoin = c.lineCap = 'round';
   c.textBaseline = 'alphabetic';
-  c.drawImage(postcard(SIZE, r.wave), 0, 0);
+  c.drawImage(postcard(SIZE, sceneFor(r.wave)), 0, 0);
 
-  // 分數後面的漫畫爆炸
-  const jag = (i: number) => 0.86 + 0.2 * Math.abs(Math.sin(i * 2.3));
-  const wide = (k: number) => {
-    const p = new Path2D();
-    p.addPath(star(18, 262 * k, 356 * k, 0.08, jag), new DOMMatrix([1.52, 0, 0, 0.62, SIZE / 2, 312]));
-    return p;
-  };
-  line(c, wide(1), OUT, 26);
-  fill(c, wide(1), COLOR.pop);
-  fill(c, wide(0.86), '#6a56e0');
+  // 分數後面的大雲朵
+  const cloud = new Path2D();
+  cloud.addPath(puffy(19, 384, 92, 56, 11), new DOMMatrix().translate(SIZE / 2, 318));
+  line(c, cloud, OUT, 56);
+  line(c, cloud, COLOR.pop, 30);
+  fill(c, cloud, '#6a56e0');
 
   // 場地邊框
   const frame = pill(24, 24, SIZE - 48, SIZE - 48, 44);

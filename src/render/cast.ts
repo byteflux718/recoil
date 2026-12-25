@@ -1,5 +1,5 @@
 import { SHIP_IDS, type ShipId } from '../sim/ships.ts';
-import { at, both, bright, disc, fill, ink, inside, line, oval, pill, star, type Art, type Box, type G } from './ink.ts';
+import { at, both, bright, disc, fill, ink, inside, line, oval, pill, puffy, star, type Art, type Box, type G } from './ink.ts';
 import { COLOR, FOE, OUT, WHITE } from './palette.ts';
 
 /**
@@ -270,13 +270,27 @@ function shards(): Path2D {
   }
   return p;
 }
-const blastShapes = () => ({ dot: star(8, 15, 30, 0.2), splash: star(10, 25, 50, 0.1, jag), core: star(10, 17, 33, 0.1, jag), shell: shards() });
+/** 大爆炸散掉時的一圈小雲團，大小不一，看不出方向 */
+function wisps(): Path2D {
+  const p = new Path2D();
+  for (const [x, y, r] of [[-38, -14, 9], [-30, -23, 6], [2, -42, 8], [12, -39, 5], [36, -18, 10], [40, -6, 6], [27, 29, 9], [17, 35, 6], [-20, 36, 10], [-31, 29, 6], [-44, 8, 5]] as const) {
+    p.moveTo(x + r, y);
+    p.arc(x, y, r, 0, 7);
+  }
+  return p;
+}
+const blastShapes = () => ({
+  bigDot: puffy(7, 19, 19, 9, 3), bigSplash: puffy(9, 35, 34, 14, 5), bigCore: puffy(8, 23, 22, 10, 8), wisps: wisps(),
+  dot: star(8, 15, 30, 0.2), splash: star(10, 25, 50, 0.1, jag), core: star(10, 17, 33, 0.1, jag), shell: shards(),
+});
 /** 第一次爆炸才建立：測試會在沒有畫布的環境載入這個檔案 */
 let blast: ReturnType<typeof blastShapes> | null = null;
 const BOOM: Record<BoomTint, string> = { pop: COLOR.pop, blue: COLOR.flame, ash: '#cfc4fb', boss: FOE.boss[0] };
 /** 漫畫爆炸：0 亮點、1 炸開、2 只剩中空的一圈，看得到後面。形狀簡單，直接畫比貼大圖便宜 */
-export function drawBoom(g: G, frame: 0 | 1 | 2, tint: BoomTint): void {
-  const { dot, splash, core, shell } = (blast ??= blastShapes());
+export function drawBoom(g: G, frame: 0 | 1 | 2, tint: BoomTint, big = false): void {
+  const s = (blast ??= blastShapes());
+  // 大爆炸是一團雲：尖角放大到半個畫面會變成放射條紋
+  const [dot, splash, core, shell] = big ? [s.bigDot, s.bigSplash, s.bigCore, s.wisps] : [s.dot, s.splash, s.core, s.shell];
   if (frame === 0) return ink(g, dot, WHITE, undefined, undefined, 3);
   if (frame === 1) {
     ink(g, splash, BOOM[tint], undefined, undefined, 3.4);

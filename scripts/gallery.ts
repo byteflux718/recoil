@@ -1,11 +1,11 @@
 // 素材總覽頁：不用開遊戲就能檢查每個角色的造型、表情、動作和手機上的大小。
-// 網址加 ?v=boss 看頭目各階段，?v=scene 看每一波的背景，?v=icons 看強化圖示。
+// 網址加 ?v=boss 看頭目各階段，?v=scene 看每一種背景，?v=icons 看強化圖示。
 import { CALM, drawFoe, drawShip, type FoeLook } from '../src/render/acting.ts';
 import { drawBossArt, GRIN, type BossLook } from '../src/render/boss.ts';
 import { ART, drawBoom, type ArtId, type ShipFace, type Wear } from '../src/render/cast.ts';
 import { iconSvg } from '../src/render/icons.ts';
 import { disc, line, Sheet, stamp, type G } from '../src/render/ink.ts';
-import { postcard } from '../src/render/scenery.ts';
+import { postcard, SCENES, type SceneId } from '../src/render/scenery.ts';
 import { ENEMY, SHIP } from '../src/sim/config.ts';
 import { SHIP_IDS } from '../src/sim/ships.ts';
 import { CARDS } from '../src/app/cards.ts';
@@ -87,9 +87,9 @@ if (view === 'cast') {
     text(name, x, y + 150);
   });
 } else if (view === 'scene') {
-  [1, 2, 3, 4, 5, 6, 7].forEach((wave, i) => {
-    g.drawImage(postcard(360, wave), 10 + (i % 4) * 370, 20 + Math.floor(i / 4) * 430);
-    text(`第 ${wave} 波`, 190 + (i % 4) * 370, 402 + Math.floor(i / 4) * 430);
+  (Object.keys(SCENES) as SceneId[]).forEach((id, i) => {
+    g.drawImage(postcard(360, id), 10 + (i % 4) * 370, 20 + Math.floor(i / 4) * 430);
+    text(id, 190 + (i % 4) * 370, 402 + Math.floor(i / 4) * 430);
   });
 } else {
   canvas.remove();

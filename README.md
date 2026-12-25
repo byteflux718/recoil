@@ -2,7 +2,7 @@
 
 沒有移動鍵的射擊小遊戲：開槍的後座力是唯一的推進力。往右開槍，船就往左飛。撐過一波就三選一拿強化，每局的船都不一樣。每天還有一場全世界相同的每日挑戰。
 
-線上試玩：https://byteflux718.github.io/recoil/
+線上版：https://byteflux718.github.io/recoil/
 
 ## 玩法
 
@@ -77,7 +77,7 @@ npm run build      # 產生單一檔案 dist/index.html
 npm test           # 規則測試
 npm run typecheck
 npm run balance -- desktop   # 自動玩家跑很多局，另有 mobile、cards（比較強化）、ships（比較飛船）、daily（每日挑戰）
-npm run e2e -- desktop   # 真瀏覽器試玩，另有 mobile、boss、perf、daily、share、ships，hints（提示位置）、feel（冰壺與重錘），以及不快轉的完整一局 `full touch puck`；要先 build
+npm run e2e -- desktop   # 用真的瀏覽器操作一遍，另有 mobile、boss、perf、daily、share、ships，hints（提示位置）、feel（冰壺與重錘），以及不快轉的完整一局 `full touch puck`；要先 build
 node scripts/feel.ts      # 量每艘船的開局手感：加速、撞牆、停下要多久
 npm run dev        # 開發伺服器
 ```

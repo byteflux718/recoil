@@ -77,10 +77,10 @@ for (const [name, view] of [
     for (const k of Object.getOwnPropertyNames(Object.getPrototypeOf(r))) if (/^draw./.test(k)) off(r, k);
     for (const [k, label] of [['back', '背景'], ['troupe', '小敵人'], ['boss', '頭目']] as const) if (r[k]?.draw) off(r[k], 'draw', label);
     off(fx.grid, 'draw', '格線');
-    // 頭目波比平常波多花多少（主要是整片放射線）
+    // 頭目波的背景比平常多花多少（飄動的碎石和裂縫）
     w.wave = 3;
     for (let i = 0; i < 40; i++) run(1);
-    res.頭目波放射線 = +(base - run(16)).toFixed(1);
+    res.頭目波背景 = +(base - run(16)).toFixed(1);
     return res;
   }, layers === 'layers');
   console.log(name, JSON.stringify(out));

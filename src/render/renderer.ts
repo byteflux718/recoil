@@ -8,7 +8,7 @@ import { ART, COMMON, drawBoom, drawBullet, shipSet, type ArtId, type ShipFace, 
 import type { Effects } from './effects.ts';
 import { disc, fill, line, P, sheet, Sheet, squash, stamp, star, TAU, type G, type Sprite } from './ink.ts';
 import { COLOR, FOE, OUT, WHITE } from './palette.ts';
-import { Backdrop, drawBossRays, isBossWave } from './scenery.ts';
+import { Backdrop, isBossWave, sceneFor, type SceneId } from './scenery.ts';
 
 const MARGIN = 8;
 const FONT = '"PingFang TC", "Noto Sans TC", "Noto Sans CJK TC", "Microsoft JhengHei", system-ui, sans-serif';
@@ -69,6 +69,10 @@ export class Renderer {
   /** 直向螢幕顯示橫向的固定場地：畫面的 x、y 對調，遊戲規則完全不變 */
   flip = false;
 
+  /** 指定背景；null 就依波次輪流 */
+  scene: SceneId | null = null;
+  private stormy = false;
+
   private canvas: HTMLCanvasElement;
 
   constructor(canvas: HTMLCanvasElement) {
@@ -82,9 +86,14 @@ export class Renderer {
     if (s > this.art.s * 1.2 || s < this.art.s * 0.45) this.art = new Sheet<ArtId>(s, ART);
     this.art.pixel = this.dpr * this.scale;
   }
+  /** 這一刻該顯示哪個背景。頭目發怒就換成紅色的暴風，打倒後維持到這一波結束 */
+  private sceneOf(world: World): SceneId {
+    this.stormy = isBossWave(world.wave) && (world.boss ? world.boss.boss!.rage : this.stormy);
+    return this.scene ?? sceneFor(world.wave, this.stormy);
+  }
   /** 這一波要用的東西都畫好了 */
   settled(world: World): boolean {
-    return this.back.shows(world.wave) && !this.art.warm([...shipSet(world.ship), ...COMMON]);
+    return this.back.shows(this.sceneOf(world)) && !this.art.warm([...shipSet(world.ship), ...COMMON]);
   }
 
   /** 依視窗大小決定場地。小螢幕看到的場地較小，物件才不會縮到看不清楚。 */
@@ -177,15 +186,7 @@ export class Renderer {
     const at = this.toScreen(lerp(p.px, p.x, o.alpha), lerp(p.py, p.y, o.alpha));
     const far = fx.reduced ? 0 : 1;
     const { cssW, cssH } = this;
-    this.back.draw(ctx, world.wave, cssW, cssH, dpr, (0.5 - at.x / cssW) * 18 * far + ox * 0.6, (0.5 - at.y / cssH) * 18 * far + oy * 0.6, this.dt);
-    const hole = world.boss;
-    if (hole && isBossWave(world.wave)) {
-      const b = this.toScreen(hole.x, hole.y);
-      const mode = hole.boss!;
-      const grow = mode.mode === 'intro' ? clamp(1.4 * (1 - mode.t / mode.dur) - 0.2, 0, 1) : 1;
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      if (grow > 0) drawBossRays(ctx, b.x + ox, b.y + oy, cssW, cssH, this.scale, fx.reduced ? 0 : o.time, mode.rage, grow);
-    }
+    this.back.draw(ctx, this.sceneOf(world), cssW, cssH, dpr, (0.5 - at.x / cssW) * 18 * far + ox * 0.6, (0.5 - at.y / cssH) * 18 * far + oy * 0.6, this.dt, fx.reduced ? 0 : o.time);
 
     this.toField(ox, oy);
     ctx.lineJoin = ctx.lineCap = 'round';
@@ -461,7 +462,7 @@ export class Renderer {
       ctx.translate(b.x, b.y);
       ctx.rotate(b.rot + f * 0.5);
       ctx.scale((b.size / 46) * k, (b.size / 46) * k);
-      drawBoom(ctx, frame, b.tint);
+      drawBoom(ctx, frame, b.tint, b.size > 85);
       ctx.restore();
     }
   }

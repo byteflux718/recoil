@@ -2,7 +2,7 @@ import { BOSS } from '../sim/config.ts';
 import { clamp } from '../sim/rules.ts';
 import type { Enemy } from '../sim/types.ts';
 import { boing } from './acting.ts';
-import { at, disc, fill, ink, inside, line, oval, P, star, TAU, type G } from './ink.ts';
+import { at, disc, fill, ink, inside, line, oval, P, puffy, TAU, type G } from './ink.ts';
 import { COLOR, FOE, OUT, WHITE } from './palette.ts';
 
 /** 頭目「奇點」：長角的黑球套著一個大環。全場只有一隻，直接用向量畫，表情才能連續變化。半徑 46。 */
@@ -61,15 +61,15 @@ const BEHIND = (() => {
   p.closePath();
   return p;
 })();
-/** 發怒時環上長出的刺 */
+/** 發怒時環上長出的刺：順著轉的方向倒，像鋸片，不往外散 */
 const SPIKES = (() => {
   const p = new Path2D();
-  for (let i = 0; i < 16; i++) {
-    const a = (i / 16) * TAU + 0.1;
+  for (let i = 0; i < 9; i++) {
+    const a = (i / 9) * TAU + 0.1;
     const pt = (b: number, k: number): [number, number] => [Math.cos(b) * 112 * k, Math.sin(b) * 36 * k];
-    p.moveTo(...pt(a - 0.09, 0.95));
-    p.lineTo(...pt(a, 1.24));
-    p.lineTo(...pt(a + 0.09, 0.95));
+    p.moveTo(...pt(a - 0.16, 0.95));
+    p.lineTo(...pt(a + 0.26, 1.17));
+    p.lineTo(...pt(a + 0.2, 0.95));
     p.closePath();
   }
   return p;
@@ -82,7 +82,7 @@ export function drawBossArt(g: G, o: BossLook): void {
   g.save();
   g.rotate(o.tilt);
   g.scale(o.ring, o.ring);
-  if (o.rage) ink(g, SPIKES, '#ffd0ec', undefined, undefined, 4);
+  if (o.rage) ink(g, SPIKES, '#ff9ad6', undefined, undefined, 4);
   line(g, RING, OUT, 8);
   fill(g, RING, ringB);
   fill(g, RING_TOP, ringA);
@@ -273,12 +273,12 @@ export class BossActor {
     if (b.mode === 'ring') tellRing(g, e, x, y);
   }
 
-  /** 登場：先裂開一個洞，閉著眼鑽出來，最後猛然睜眼 */
+  /** 登場：雲裡先開一個洞，閉著眼鑽出來，最後猛然睜眼 */
   private intro(g: G, x: number, y: number, k: number, time: number, n: BossLook): number {
     const hole = k < 0.25 ? k / 0.25 : clamp(1 - (k - 0.45) / 0.2, 0, 1);
     if (hole > 0.01) at(g, x, y, time * 1.6, hole * 1.7, () => {
-      ink(g, star(11, 40, 62, 0, (i) => 0.86 + 0.28 * Math.sin(i * 2.4)), '#3b1a5e', undefined, undefined, 4);
-      fill(g, star(11, 26, 42, 0.2), OUT);
+      ink(g, puffy(9, 44, 44, 15, 4), '#3b1a5e', undefined, undefined, 4);
+      fill(g, puffy(8, 27, 27, 10, 9), OUT);
     });
     if (k < 0.2) return 0;
     const awake = k > 0.62;
@@ -296,7 +296,7 @@ export class BossActor {
   }
 }
 
-/** 環形彈幕預告：帶刺的弧是會射出子彈的方向，兩條綠線之間是缺口 */
+/** 環形彈幕預告：弧上一顆顆亮起來的珠子就是要射出的子彈，兩條綠線之間是缺口 */
 export function tellRing(g: G, e: Enemy, x: number, y: number): void {
   const b = e.boss!;
   const k = clamp(1 - b.t / b.dur, 0, 1);
@@ -304,20 +304,19 @@ export function tellRing(g: G, e: Enemy, x: number, y: number): void {
   const rr = e.r + 30 + 14 * (1 - k);
   const arc = new Path2D();
   arc.arc(x, y, rr, b.gap + half, b.gap - half + TAU);
-  const thorns = new Path2D();
+  const beads = new Path2D();
   for (let i = 0; i < BOSS.ringShots; i++) {
     const a = b.gap + (i / BOSS.ringShots) * TAU;
     if (Math.abs(Math.atan2(Math.sin(a - b.gap), Math.cos(a - b.gap))) < half) continue;
-    const q = rr + 10 + 13 * k;
-    thorns.moveTo(x + Math.cos(a - 0.07) * rr, y + Math.sin(a - 0.07) * rr);
-    thorns.lineTo(x + Math.cos(a) * q, y + Math.sin(a) * q);
-    thorns.lineTo(x + Math.cos(a + 0.07) * rr, y + Math.sin(a + 0.07) * rr);
+    const q = 3.5 + 3.5 * k;
+    beads.moveTo(x + Math.cos(a) * rr + q, y + Math.sin(a) * rr);
+    beads.arc(x + Math.cos(a) * rr, y + Math.sin(a) * rr, q, 0, TAU);
   }
   g.lineCap = 'butt';
-  line(g, thorns, OUT, 5);
+  line(g, beads, OUT, 6);
   line(g, arc, OUT, 11 + 4 * k);
   line(g, arc, k > 0.75 && Math.floor(b.t * 24) % 2 ? WHITE : COLOR.threat, 4 + 5 * k);
-  fill(g, thorns, COLOR.threat);
+  fill(g, beads, COLOR.threat);
   g.lineCap = 'round';
   const gate = new Path2D();
   for (const a of [b.gap - half, b.gap + half]) {

@@ -88,7 +88,15 @@ const SAMPLE: Scene = {
   shards: [[0.3, 0.79], [0.72, 0.9], [0.12, 0.53]], up: { scatter: 1, tail: 1, mine: 1 },
   events: [[shot(1)], [kill('gunner', 0.64, 0.7)], [shot(1)]], wait: 900,
 };
+/** 每一種背景配一個普通場面：bg 是手機直向，bgd 桌面，bgl 手機橫向 */
+const BACKS: Record<string, Scene> = {};
+for (const [tag, view] of [['bg', PHONE], ['bgd', DESK], ['bgl', LAND]] as const) {
+  for (const wave of [1, 2, 3, 5, 6, 7]) BACKS[`${tag}-${wave}`] = { ...PLAY, view, wave };
+  BACKS[`${tag}-4`] = bossScene(view, 'rest', 0.3);
+  BACKS[`${tag}-4-rage`] = bossScene(view, 'rest', 0.3, true);
+}
 const SCENES: Record<string, Scene> = {
+  ...BACKS,
   'ship-comet': close('comet', 1), 'ship-puck': close('puck', 2.6), 'ship-flare': close('flare', 0.56), 'ship-hammer': close('hammer', 4.8),
   'hurt-comet': { ...close('comet', 1, 1), wait: 900 }, 'hurt-hammer': { ...close('hammer', 4.8, 1), wait: 900 },
   foes: { view: DESK, zoom: [330, 206], clean: true, at: [0.1, 0.86], aim: -0.7, foes: [['seeker', 0.16, 0.34, 0.35], ['gunner', 0.4, 0.36, 0.5], ['splitter', 0.65, 0.36, 0.3], ['mini', 0.88, 0.34, 0.5], ['gunner', 0.42, 0.78, 2.7, 'aim', 0.1], ['splitter', 0.68, 0.78, 2.7, 'aim', 0.1]], bullets: [[0.27, 0.8]], shards: [[0.9, 0.76]] },
@@ -178,8 +186,6 @@ function stage(s: Scene): void {
   w.gun = g.loadout(w.upgrades, w.ship);
   w.wave = s.wave ?? 1;
   w.waveNew = false;
-  // 跳波太突然，背景還在換、貼圖還沒畫好；先空畫到就緒
-  for (let i = 0; i < 400 && r.settled && !r.settled(w); i++) r.draw(w, fx, { alpha: 1, crosshair: null, demo: false, time: performance.now() / 1000 + i / 30 });
   w.score = 21600;
   w.combo = 14;
   w.comboT = 2;
@@ -204,6 +210,8 @@ function stage(s: Scene): void {
     w.enemies.push(e);
     w.boss = e;
   }
+  // 跳波太突然，背景還在換、貼圖還沒畫好；先空畫到就緒
+  for (let i = 0; i < 400 && r.settled && !r.settled(w); i++) r.draw(w, fx, { alpha: 1, crosshair: null, demo: false, time: performance.now() / 1000 + i / 30 });
   const shape = { ship: w.ship, speed: w.gun.speed, r: w.gun.r };
   w.shots = (s.shots ?? []).map(([x, y, a]) => ({ x: X(x), y: Y(y), px: X(x), py: Y(y), vx: Math.cos(a) * shape.speed, vy: Math.sin(a) * shape.speed, r: shape.r, dmg: 1, heavy: false, dead: false, fresh: false, bounces: 0, bounced: false, pierce: 0, homing: false, life: w.gun.shotLife * 0.6, push: 0, hit: [] }));
   w.enemyShots = (s.bullets ?? []).map(([x, y], i) => ({ x: X(x), y: Y(y), px: X(x), py: Y(y), vx: 60, vy: 30, r: 7, dead: false, age: i * 0.13 }));

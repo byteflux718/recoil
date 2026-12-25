@@ -210,8 +210,10 @@ button { font-family: inherit; }
 
 .panel { flex-direction: column; align-items: center; justify-content: center; gap: 14px; text-align: center; background: #1f1652e0; padding: 20px; }
 .panel h2 { --o: 3px; font-size: 22px; font-weight: 800; }
-/* 和戰鬥背景一樣的放射線，邊緣是硬的 */
-.panel.solid { background: repeating-conic-gradient(from 4deg at 50% 38%, #322876 0 6deg, var(--deep) 6deg 20deg); }
+/* 整頁的介面：平塗底色、小星星，下緣是和開始畫面一樣的雲海 */
+.panel.solid {
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='480' height='170' viewBox='0 0 480 170'%3E%3Cdefs%3E%3Cg id='a'%3E%3Ccircle cx='0' cy='65' r='27'/%3E%3Ccircle cx='480' cy='65' r='27'/%3E%3Ccircle cx='35' cy='58' r='32'/%3E%3Ccircle cx='76' cy='65' r='29'/%3E%3Ccircle cx='113' cy='66' r='31'/%3E%3Ccircle cx='153' cy='57' r='33'/%3E%3Ccircle cx='195' cy='56' r='33'/%3E%3Ccircle cx='237' cy='63' r='38'/%3E%3Ccircle cx='286' cy='64' r='28'/%3E%3Ccircle cx='322' cy='59' r='27'/%3E%3Ccircle cx='357' cy='63' r='35'/%3E%3Ccircle cx='402' cy='64' r='32'/%3E%3Ccircle cx='443' cy='62' r='31'/%3E%3Cpath d='M0 62h480v200H0z'/%3E%3C/g%3E%3Cg id='b'%3E%3Ccircle cx='0' cy='125' r='35'/%3E%3Ccircle cx='480' cy='125' r='35'/%3E%3Ccircle cx='45' cy='120' r='33'/%3E%3Ccircle cx='87' cy='118' r='30'/%3E%3Ccircle cx='126' cy='126' r='41'/%3E%3Ccircle cx='179' cy='121' r='28'/%3E%3Ccircle cx='215' cy='123' r='36'/%3E%3Ccircle cx='261' cy='125' r='42'/%3E%3Ccircle cx='315' cy='121' r='29'/%3E%3Ccircle cx='352' cy='125' r='36'/%3E%3Ccircle cx='398' cy='116' r='39'/%3E%3Ccircle cx='448' cy='122' r='39'/%3E%3Cpath d='M0 122h480v200H0z'/%3E%3C/g%3E%3C/defs%3E%3Cg stroke-width='8'%3E%3Cuse href='%23a' stroke='%23241b58'/%3E%3Cuse href='%23a' fill='%232f256b'/%3E%3Cuse href='%23b' stroke='%23271e5d'/%3E%3Cuse href='%23b' fill='%23362b78'/%3E%3C/g%3E%3C/svg%3E") center bottom / 480px 170px repeat-x, url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='280' height='260'%3E%3Cpath fill='%23493d8c' d='M135 75l2.0 5.0 5.0 2.0-5.0 2.0-2.0 5.0-2.0-5.0-5.0-2.0 5.0-2.0zM149 179l1.4 3.6 3.6 1.4-3.6 1.4-1.4 3.6-1.4-3.6-3.6-1.4 3.6-1.4zM50 108l0.8 2.2 2.2 0.8-2.2 0.8-0.8 2.2-0.8-2.2-2.2-0.8 2.2-0.8zM109 132l1.4 3.6 3.6 1.4-3.6 1.4-1.4 3.6-1.4-3.6-3.6-1.4 3.6-1.4zM178 216l1.4 3.6 3.6 1.4-3.6 1.4-1.4 3.6-1.4-3.6-3.6-1.4 3.6-1.4zM190 228l2.0 5.0 5.0 2.0-5.0 2.0-2.0 5.0-2.0-5.0-5.0-2.0 5.0-2.0zM72 153l0.8 2.2 2.2 0.8-2.2 0.8-0.8 2.2-0.8-2.2-2.2-0.8 2.2-0.8zM183 170l0.8 2.2 2.2 0.8-2.2 0.8-0.8 2.2-0.8-2.2-2.2-0.8 2.2-0.8zM264 121l1.4 3.6 3.6 1.4-3.6 1.4-1.4 3.6-1.4-3.6-3.6-1.4 3.6-1.4z'/%3E%3C/svg%3E") center top, var(--deep);
+}
 .panel.solid, #results { justify-content: safe center; overflow-y: auto; touch-action: pan-y; }
 #daily { gap: 12px; }
 #daily h2 { font-size: 32px; font-weight: 900; --o: 4px; color: var(--ink); }
@@ -283,11 +285,11 @@ button { font-family: inherit; }
 #r-build { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 16px; max-width: 640px; margin-bottom: 10px; font-size: 16px; font-weight: 600; }
 #r-build:empty { display: none; }
 #r-score { font-size: clamp(66px, 16vmin, 124px); font-weight: 900; line-height: 1; --o: 6px; color: var(--pop); rotate: -2deg; font-variant-numeric: tabular-nums; }
-/* 後面的爆炸剛好填滿自己的框，不會壓到上下的字 */
+/* 後面的雲朵剛好填滿自己的框，不會壓到上下的字 */
 #r-score { position: relative; isolation: isolate; padding: 0.12em 0.6em; }
 #r-score::before {
-  content: ''; position: absolute; inset: 0; z-index: -1; background: var(--button);
-  clip-path: polygon(50% 0, 56% 17%, 68% 4%, 70% 20%, 86% 8%, 84% 26%, 100% 24%, 91% 42%, 99% 55%, 89% 61%, 97% 82%, 80% 77%, 78% 95%, 66% 81%, 57% 100%, 48% 82%, 35% 97%, 32% 79%, 15% 91%, 18% 73%, 1% 74%, 11% 57%, 0 43%, 12% 37%, 4% 16%, 21% 23%, 24% 5%, 35% 20%);
+  content: ''; position: absolute; inset: 0; z-index: -1;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 150' preserveAspectRatio='none'%3E%3Cdefs%3E%3Cg id='a'%3E%3Cellipse cx='200' cy='75' rx='160' ry='44'/%3E%3Ccircle cx='358' cy='75' r='28'/%3E%3Ccircle cx='346' cy='90' r='29'/%3E%3Ccircle cx='312' cy='102' r='26'/%3E%3Ccircle cx='260' cy='110' r='31'/%3E%3Ccircle cx='200' cy='113' r='32'/%3E%3Ccircle cx='140' cy='110' r='27'/%3E%3Ccircle cx='88' cy='102' r='26'/%3E%3Ccircle cx='54' cy='90' r='26'/%3E%3Ccircle cx='42' cy='75' r='25'/%3E%3Ccircle cx='54' cy='60' r='31'/%3E%3Ccircle cx='88' cy='48' r='33'/%3E%3Ccircle cx='140' cy='40' r='29'/%3E%3Ccircle cx='200' cy='37' r='25'/%3E%3Ccircle cx='260' cy='40' r='28'/%3E%3Ccircle cx='312' cy='48' r='33'/%3E%3Ccircle cx='346' cy='60' r='33'/%3E%3C/g%3E%3C/defs%3E%3Cuse href='%23a' stroke='%23160f2e' stroke-width='10'/%3E%3Cuse href='%23a' fill='%236a56e0'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
 }
 #r-record { color: var(--shard); font-size: 20px; font-weight: 700; }
 #r-record:empty { display: none; }
