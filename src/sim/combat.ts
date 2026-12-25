@@ -85,13 +85,7 @@ export function kill(world: World, e: Enemy, angle: number, heavy: boolean): voi
   const score = ENEMY[e.kind].score * mult;
   if (!world.over) world.score += score;
   world.events.push({ type: 'kill', x: e.x, y: e.y, kind: e.kind, angle, score, combo: world.combo, mult, heavy });
-  for (let i = 0; i < ENEMY[e.kind].shards; i++) {
-    const a = rng.angle();
-    const v = rng.range(40, 130);
-    world.shards.push({
-      x: e.x, y: e.y, px: e.x, py: e.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, r: SHARD.r, life: SHARD.life,
-    });
-  }
+  dropShards(world, e, ENEMY[e.kind].shards, 130);
   if (e.kind === 'splitter') {
     const base = rng.angle();
     for (let i = 0; i < SPLITTER.minis; i++) {
@@ -100,6 +94,17 @@ export function kill(world: World, e: Enemy, angle: number, heavy: boolean): voi
       m.vx = Math.cos(a) * 290;
       m.vy = Math.sin(a) * 290;
     }
+  }
+}
+
+function dropShards(world: World, e: Enemy, n: number, speed: number): void {
+  const { rng } = world;
+  for (let i = 0; i < n; i++) {
+    const a = rng.angle();
+    const v = rng.range(40, speed);
+    world.shards.push({
+      x: e.x, y: e.y, px: e.x, py: e.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, r: SHARD.r, life: SHARD.life,
+    });
   }
 }
 
@@ -112,6 +117,7 @@ export function downBoss(world: World, e: Enemy): void {
   p.hp = Math.min(p.maxHp, p.hp + BOSS.heal);
   // 同一瞬間飛來的子彈不該搶走勝利
   p.invuln = Math.max(p.invuln, 3);
+  dropShards(world, e, BOSS.shards, 420);
   world.events.push({ type: 'bossDown', x: e.x, y: e.y, score });
 }
 

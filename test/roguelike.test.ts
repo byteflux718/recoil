@@ -2,10 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { playGame, randomPick, skilledBot } from '../src/sim/bots.ts';
 import { bossPull, spawnBoss } from '../src/sim/boss.ts';
 import { damage } from '../src/sim/combat.ts';
-import { BOSS, CAMP, CAP, HEAVY, SHIP, STEP, WAVE } from '../src/sim/config.ts';
+import { BOSS, CAMP, CAP, COMBO, HEAVY, SHARD, SHIP, STEP, WAVE } from '../src/sim/config.ts';
 import type { GameEvent, Input, World } from '../src/sim/types.ts';
 import { drawOffer, loadout, MAX_LEVEL, noUpgrades, thrust, UPGRADE_IDS, type Upgrades } from '../src/sim/upgrades.ts';
-import { choose, isBossWave } from '../src/sim/waves.ts';
+import { choose, gainXp, xpNeed } from '../src/sim/growth.ts';
+import { isBossWave } from '../src/sim/waves.ts';
 import { createWorld, step } from '../src/sim/world.ts';
 
 const idle: Input = { aim: 0, fire: false, heavy: false };
@@ -19,11 +20,12 @@ function run(world: World, input: Input | ((w: World) => Input), seconds: number
   }
   return all;
 }
-/** 直接快轉到這一波結束並出卡 */
+/** 給剛好夠升級的經驗，出一次卡 */
 function toOffer(world: World): void {
-  world.player.invuln = 99;
-  world.waveT = 0;
-  while (!world.offer) step(world, idle, STEP);
+  const g = world.growth!;
+  gainXp(world, g.need - g.xp);
+  step(world, idle, STEP);
+  expect(world.offer).toHaveLength(3);
 }
 function equip(world: World, u: Upgrades): void {
   world.upgrades = u;
@@ -75,10 +77,12 @@ describe('三選一', () => {
     expect(offers(8, 1, idle)).not.toEqual(a);
   });
 
-  it('出卡時整個世界凍結，選完立刻進下一波', () => {
+  it('出卡時整個世界凍結，選完接著打同一波', () => {
     const w = createWorld(3, 1280, 720);
+    run(w, idle, 3);
     toOffer(w);
-    expect(w.enemies).toEqual([]);
+    expect(w.enemies.length).toBeGreaterThan(0);
+    const before = { wave: w.wave, waveT: w.waveT, enemies: w.enemies.length };
     const frozen = JSON.stringify(w);
     step(w, { ...idle, fire: true, heavy: true }, STEP);
     step(w, { ...idle, fire: true }, STEP);
@@ -88,9 +92,92 @@ describe('三選一', () => {
     expect(choose(w, 2)).toBe(true);
     expect(choose(w, 0)).toBe(false);
     expect(w.picked).toEqual([id]);
-    expect(w).toMatchObject({ wave: 2, phase: 'fight', offer: null });
+    expect(w).toMatchObject({ wave: before.wave, waveT: before.waveT, phase: 'fight', offer: null });
+    expect(w.enemies).toHaveLength(before.enemies);
+    // 回到戰鬥時有一點時間反應
+    expect(w.player.invuln).toBeGreaterThanOrEqual(1);
+  });
+
+  it('撐過一波直接進下一波，不出卡', () => {
+    const w = createWorld(3, 1280, 720);
+    w.player.invuln = 99;
+    w.waveT = 0;
+    const ev = run(w, idle, WAVE.clear + 0.1);
+    expect(ev).toContainEqual({ type: 'wave', wave: 2, boss: false });
+    expect(ev.some((e) => e.type === 'offer')).toBe(false);
+  });
+});
+
+describe('經驗值', () => {
+  it('需求越來越高：第一次 10、第二次 15', () => {
+    const needs = Array.from({ length: 30 }, (_, i) => xpNeed(i + 1));
+    expect(needs.slice(0, 2)).toEqual([10, 15]);
+    for (let i = 1; i < needs.length; i++) expect(needs[i]).toBeGreaterThan(needs[i - 1]!);
+  });
+
+  it('撿一個碎片得一點經驗，分數分開算', () => {
+    const w = createWorld(3, 1280, 720);
+    const { x, y } = w.player;
+    w.combo = COMBO.perLevel * 3;
+    w.comboT = 9;
+    w.shards.push({ x, y, px: x, py: y, vx: 0, vy: 0, r: 6, life: 5 });
     step(w, idle, STEP);
-    expect(w.events).toContainEqual({ type: 'wave', wave: 2, boss: false });
+    expect(w.growth).toMatchObject({ xp: 1, level: 1, pending: 0 });
+    expect(w.score).toBe(SHARD.score * 4);
+    expect(w.events).toContainEqual({ type: 'shard', x, y, score: SHARD.score * 4, xp: 1 });
+  });
+
+  it('一次升好幾級：每一級都選得到一張，選完才回到遊戲，多的經驗留著', () => {
+    const w = createWorld(3, 1280, 720);
+    gainXp(w, xpNeed(1) + xpNeed(2) + xpNeed(3) + 4);
+    step(w, idle, STEP);
+    expect(w.growth).toEqual({ level: 4, xp: 4, need: xpNeed(4), pending: 3 });
+    for (const left of [2, 1, 0]) {
+      expect(w.offer).toHaveLength(3);
+      expect(choose(w, 0)).toBe(true);
+      expect(w.growth!.pending).toBe(left);
+    }
+    expect(w.offer).toBeNull();
+    expect(w.picked).toHaveLength(3);
+  });
+
+  it('升級的那一步不會被打死；已經死了就不出卡', () => {
+    const near = createWorld(3, 1280, 720);
+    const { x, y } = near.player;
+    near.player.hp = 1;
+    near.growth!.xp = near.growth!.need - 1;
+    near.shards.push({ x, y, px: x, py: y, vx: 0, vy: 0, r: 6, life: 5 });
+    near.enemyShots.push({ x, y, px: x, py: y, vx: 0, vy: 0, r: 7, dead: false, age: 0 });
+    step(near, idle, STEP);
+    expect(near).toMatchObject({ over: false });
+    expect(near.offer).toHaveLength(3);
+    choose(near, 0);
+    run(near, idle, 0.5);
+    expect(near.over).toBe(false);
+
+    const dead = createWorld(3, 1280, 720);
+    dead.player.hp = 1;
+    dead.growth!.pending = 1;
+    // 轟炸在撿碎片之前結算
+    dead.zones.push({ x, y, r: 90, t: STEP / 2, dur: 1 });
+    step(dead, idle, STEP);
+    expect(dead).toMatchObject({ over: true, offer: null });
+  });
+
+  it('頭目戰中升級：頭目凍結，選完接著打', () => {
+    const w = createWorld(4, 1280, 720);
+    w.wave = WAVE.bossEvery;
+    w.player.invuln = 99;
+    run(w, idle, 3);
+    toOffer(w);
+    const { hp, x } = w.boss!;
+    const { t } = w.boss!.boss!;
+    run(w, idle, 1);
+    expect(w.boss).toMatchObject({ hp, x });
+    expect(w.boss!.boss!.t).toBe(t);
+    choose(w, 0);
+    step(w, idle, STEP);
+    expect(w.boss!.boss!.t).toBeLessThan(t);
   });
 });
 
@@ -267,10 +354,13 @@ describe('頭目', () => {
     const firstHp = world.boss!.boss!.maxHp;
     damage(world, world.boss!, 1e9, 0, false);
     expect(world).toMatchObject({ boss: null, bossesDown: 1 });
-    run(world, idle, WAVE.bossClear + 0.1);
+    // 打倒的那一刻就算夠升級，也等炸完、碎片都飛過來才出卡
+    gainXp(world, world.growth!.need);
+    expect(run(world, idle, WAVE.bossClear - 0.1).some((e) => e.type === 'offer')).toBe(false);
+    run(world, idle, 0.2);
     expect(world.offer).toHaveLength(3);
     expect(world.enemies).toEqual([]);
-    choose(world, 0);
+    while (world.offer) choose(world, 0);
     expect(world.wave).toBe(WAVE.bossEvery + 1);
     // 下一隻更硬
     world.wave = WAVE.bossEvery * 2;

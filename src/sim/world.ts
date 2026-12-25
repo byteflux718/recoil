@@ -9,6 +9,7 @@ import { applyBrake, applyRecoil, circlesHit, clamp, difficulty, lerp, limitSpee
 import { SHIPS, type ShipId } from './ships.ts';
 import { blow, collide, heading, hitCrate, makeTerrain, march, reflect, sees, shotR, stepTerrain, teleport, windAt, type March } from './terrain.ts';
 import type { Body, Enemy, EnemyShot, Input, Shot, Terrain, World } from './types.ts';
+import { gainXp, newGrowth, offerIfDue } from './growth.ts';
 import { handling, ramSpeedNow, TAP } from './handling.ts';
 import { loadout, noUpgrades } from './upgrades.ts';
 import { stepWaves, threat, waveLength } from './waves.ts';
@@ -40,7 +41,7 @@ export function createWorld(seed: number, w: number, h: number, demo = false, o:
     spawnT: SPAWN.firstDelay, nextId: 1, events: [],
     wave: 1, phase: 'fight', waveT: waveLength(1), waveNew: true, boss: null, bossesDown: 0,
     cardRng: new Rng(seed ^ 0x5bd1e995), offer: null, upgrades: noUpgrades(), picked: [], gun: loadout(noUpgrades(), ship),
-    terrain: level ? makeTerrain(level) : null, course: level ? makeCourse(level, ship) : null, growth: null,
+    terrain: level ? makeTerrain(level) : null, course: level ? makeCourse(level, ship) : null, growth: demo || level?.upgrades === false ? null : newGrowth(),
   };
 }
 
@@ -90,6 +91,7 @@ export function step(world: World, input: Input, dt: number): void {
   }
   world.enemies = world.enemies.filter((e) => e.hp > 0);
   judge(world, dt);
+  offerIfDue(world);
 }
 
 function stepPlayer(world: World, input: Input, dt: number): void {
@@ -549,7 +551,8 @@ function stepShards(world: World, dt: number): void {
         if (p.heavyCd === 0) world.events.push({ type: 'heavyReady' });
       }
       for (let i = 0; i < world.gun.seekers; i++) addSeekShot(world, i);
-      world.events.push({ type: 'shard', x: s.x, y: s.y, score });
+      world.events.push({ type: 'shard', x: s.x, y: s.y, score, xp: world.growth ? 1 : 0 });
+      gainXp(world, 1);
       return false;
     }
     s.vx *= Math.exp(-2.2 * dt);

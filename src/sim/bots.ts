@@ -109,7 +109,10 @@ export function skilledBot(seed: number, react = 0.18, wobble = 0.08, taps = fal
       const slide = (1 - Math.exp(-drag * look)) / drag;
       const x = p.x + p.vx * slide + 0.5 * (Math.cos(toward) * pull - Math.cos(a) * push) * look * look;
       const y = p.y + p.vy * slide + 0.5 * (Math.sin(toward) * pull - Math.sin(a) * push) * look * look;
-      let score = -3 * dangerAt(x, y) - dangerAt(p.x + (x - p.x) / 2, p.y + (y - p.y) / 2);
+      let lure = 0;
+      // 碎片：往反方向開槍過去撿，越快消失的越急
+      if (w.growth) for (const s of w.shards) lure = Math.max(lure, Math.exp(-Math.hypot(s.x - x, s.y - y) / 110) * (s.life < 2 ? 1.2 : 1));
+      let score = 0.55 * lure - 3 * dangerAt(x, y) - dangerAt(p.x + (x - p.x) / 2, p.y + (y - p.y) / 2);
       let aim = a;
       if (i >= 0) {
         for (const e of w.enemies) {

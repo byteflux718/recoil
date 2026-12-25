@@ -4,8 +4,8 @@ import { BOSS, CAMP, OPENING, REF_AREA, SPAWN, WAVE, type SpawnKind } from './co
 import { circlesHit, clamp, difficulty } from './rules.ts';
 import { Rng } from './rng.ts';
 import type { Warning, World } from './types.ts';
-import { drawOffer, isUpgrade, loadout } from './upgrades.ts';
 
+export { choose } from './growth.ts';
 export const isBossWave = (wave: number) => wave % WAVE.bossEvery === 0;
 export const waveLength = (wave: number) => Math.min(WAVE.max, WAVE.base + WAVE.grow * (wave - 1));
 
@@ -36,9 +36,7 @@ export function stepWaves(world: World, dt: number): void {
   if (world.phase === 'clear') {
     world.waveT -= dt;
     if (world.waveT > 0) return;
-    world.phase = 'pick';
-    world.offer = drawOffer(world.upgrades, world.cardRng);
-    world.events.push({ type: 'offer' });
+    nextWave(world);
     return;
   }
 
@@ -69,34 +67,15 @@ function clearWave(world: World, seconds: number): void {
   world.events.push({ type: 'waveClear', x: p.x, y: p.y });
 }
 
-/** 選第 i 張卡並立刻開始下一波。沒有卡可選或編號不對時回傳 false。 */
-export function choose(world: World, i: number): boolean {
-  const id = world.offer?.[i];
-  if (!id) return false;
-  const p = world.player;
-  world.offer = null;
-  world.picked.push(id);
-  if (isUpgrade(id)) {
-    world.upgrades[id]++;
-    world.gun = loadout(world.upgrades, world.ship);
-    if (id === 'hull') p.hp++;
-    p.maxHp = world.gun.maxHp;
-  } else if (id === 'repair') p.hp = Math.min(p.maxHp, p.hp + 2);
-  else if (id === 'bonus') world.score += 500 * world.wave;
-
+function nextWave(world: World): void {
   world.wave++;
   world.phase = 'fight';
   world.waveT = waveLength(world.wave);
   world.waveNew = true;
   world.spawnT = 0.35;
-  // 選卡時放開的重擊不該在開場突然射出去
-  p.charging = false;
-  p.charge = 0;
-  p.wind = 0;
   if (world.plan) world.plan.beat = 0;
-  p.campT = 0;
-  p.invuln = Math.max(p.invuln, id === 'shield' ? 6 : 0.8);
-  return true;
+  world.player.campT = 0;
+  world.player.invuln = Math.max(world.player.invuln, 0.8);
 }
 
 function stepSpawns(world: World, dt: number): void {

@@ -157,7 +157,7 @@ export interface Course {
   outro: number;
   result: LevelResult | null;
 }
-export type WavePhase = 'fight' | 'clear' | 'pick';
+export type WavePhase = 'fight' | 'clear';
 export interface Warning {
   x: number; y: number; kind: SpawnKind; t: number;
   /** 關卡裡玩家擋在出口太久就換地方，不會永遠出不來 */
@@ -188,7 +188,8 @@ export type GameEvent =
   | { type: 'wall'; x: number; y: number; nx: number; ny: number; speed: number }
   | { type: 'shotWall'; x: number; y: number }
   | { type: 'bulletCleared'; x: number; y: number }
-  | { type: 'shard'; x: number; y: number; score: number }
+  /** xp 是這個碎片給的經驗；不能升級的關卡是 0 */
+  | { type: 'shard'; x: number; y: number; score: number; xp: number }
   | { type: 'comboBreak'; combo: number }
   | { type: 'hurt'; x: number; y: number; hp: number }
   | { type: 'death'; x: number; y: number }
