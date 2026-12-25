@@ -106,11 +106,15 @@ export interface Input {
   aim: number;
   fire: boolean;
   heavy: boolean;
+  /** 重錘：放掉蓄到一半的力，不開砲 */
+  cancel?: boolean;
 }
 export type GameEvent =
   /** power 是這一發推力相對彗星單發的倍率 */
   | { type: 'shot'; x: number; y: number; aim: number; power: number }
   | { type: 'windFull' }
+  /** 冰壺煞車 */
+  | { type: 'brake'; x: number; y: number }
   | { type: 'overheat'; x: number; y: number }
   | { type: 'heavy'; x: number; y: number; aim: number; power: number; radius: number }
   | { type: 'heavyReady' }

@@ -1,7 +1,7 @@
 import { addEnemy } from '../sim/combat.ts';
 import type { Input, World } from '../sim/types.ts';
 import type { ShipId } from '../sim/ships.ts';
-import { thrust } from '../sim/upgrades.ts';
+import { thrustNow } from '../sim/handling.ts';
 import { createWorld } from '../sim/world.ts';
 
 export interface Rect {
@@ -56,7 +56,7 @@ export class Demo {
       e.vy = 0;
     }
     // 剩下的距離剛好夠煞車時就算到了
-    const brake = (p.vx * p.vx) / (2 * thrust(w.gun));
+    const brake = (p.vx * p.vx) / (2 * thrustNow(w));
     const arrived = dx * this.side < brake;
     if (arrived) {
       // 反向開槍煞車，停住後換邊

@@ -1,11 +1,18 @@
 import { isShip, SHIP_IDS, type ShipId } from '../sim/ships.ts';
 import { dayText, parseDay } from '../sim/daily.ts';
 
+/** 飛船手感的版本；改到分數不能相比時加一，舊的最佳會移到 old */
+export const RULES = 2;
+
 /** 玩家進度。規則都是純函式，存取 localStorage 在 storage.ts。 */
 export interface DayRecord {
   best: number;
   /** 開始過幾次 */
   tries: number;
+  /** best 是哪一版飛船手感打出來的 */
+  rules: number;
+  /** 飛船調整前的最佳，手感不同所以分開放 */
+  old: number;
 }
 export interface Progress {
   version: 1;
@@ -57,7 +64,9 @@ export function parseProgress(text: string | null): Progress {
   for (const [key, v] of Object.entries(object(raw.days))) {
     if (parseDay(key) === null) continue;
     const r = object(v);
-    p.days[key] = { best: count(r.best), tries: count(r.tries) };
+    const best = count(r.best);
+    const current = r.rules === RULES;
+    p.days[key] = { best: current ? best : 0, tries: count(r.tries), rules: RULES, old: Math.max(count(r.old), current ? 0 : best) };
   }
   if (typeof raw.lastDay === 'number' && Number.isInteger(raw.lastDay) && raw.lastDay > 0 && raw.lastDay < 1e6) {
     p.lastDay = raw.lastDay;
@@ -75,7 +84,7 @@ const KEEP_DAYS = 60;
 
 export function startDaily(p: Progress, day: number): void {
   const key = dayText(day);
-  (p.days[key] ??= { best: 0, tries: 0 }).tries++;
+  (p.days[key] ??= { best: 0, tries: 0, rules: RULES, old: 0 }).tries++;
   const keys = Object.keys(p.days).sort();
   for (const old of keys.slice(0, Math.max(0, keys.length - KEEP_DAYS))) if (old !== key) delete p.days[old];
 }
@@ -85,7 +94,7 @@ export function startDaily(p: Progress, day: number): void {
  * 回傳是不是這一天的新紀錄。
  */
 export function finishDaily(p: Progress, day: number, score: number, onTime: boolean): boolean {
-  const r = (p.days[dayText(day)] ??= { best: 0, tries: 1 });
+  const r = (p.days[dayText(day)] ??= { best: 0, tries: 1, rules: RULES, old: 0 });
   const record = score > r.best;
   if (record) r.best = score;
   if (!onTime) return record;

@@ -2,7 +2,8 @@
 import { readFileSync } from 'node:fs';
 import type { Page } from 'playwright';
 import { skilledBot } from '../src/sim/bots.ts';
-import { DAILY_ARENA, dayShip, parseDay } from '../src/sim/daily.ts';
+import { DAILY_ARENA, dayShip, dayText, parseDay } from '../src/sim/daily.ts';
+import { SHIP_IDS } from '../src/sim/ships.ts';
 import type { World } from '../src/sim/types.ts';
 import { check, endWave, finish, open, phaseIs, shot, state } from './browser.ts';
 
@@ -103,17 +104,17 @@ async function daily(): Promise<void> {
   await phaseIs(old, 'playing');
   const flip = await old.evaluate(() => { const g = (window as any).__recoil; return { flip: g.renderer.flip, scale: g.renderer.scale, w: g.world.w, ship: g.world.ship }; });
   check('直向時同一個場地轉置顯示', flip.flip && flip.w === DAILY_ARENA.w && flip.ship === dayShip(parseDay('2027-01-05')!), flip);
-  await old.waitForTimeout(2200);
+  await old.waitForTimeout(1200);
   const cdp = await old.context().newCDPSession(old);
   const touch = (type: string, x: number, y: number) => cdp.send('Input.dispatchTouchEvent', { type: type as 'touchStart', touchPoints: [{ x, y, id: 1 }] });
+  // 拖曳前後比，而且趁敵人還沒靠近：被撞到會橫移，就看不出方向
+  const a = await state(old);
   await touch('touchStart', 150, 700);
   await touch('touchMove', 150, 640);
-  await old.waitForTimeout(800);
-  const a = await state(old);
-  await touch('touchEnd', 150, 640);
-  await old.waitForTimeout(250);
+  await old.waitForTimeout(600);
   const b = await state(old);
-  check('轉置後往上拖曳，船在螢幕上往下飛', b.ship.y > a.ship.y + 5 && Math.abs(b.ship.x - a.ship.x) < 40, { a: a.ship, b: b.ship });
+  await touch('touchEnd', 150, 640);
+  check('轉置後往上拖曳，船在螢幕上往下飛', b.ship.y > a.ship.y + 5 && Math.abs(b.ship.x - a.ship.x) < 5 && b.hp === a.hp, { a: a.ship, b: b.ship });
   await old.waitForTimeout(2500);
   await shot(old, 'daily-portrait-play');
   await die(old);
@@ -143,6 +144,112 @@ async function daily(): Promise<void> {
     }
     await q.close();
   }
+}
+
+/** 開局提示不能蓋到船、敵人或手指。四艘船 × 三種畫面 × 一般與每日，各看 9 秒 */
+async function hints(only: string, onlyShip?: string): Promise<void> {
+  const views = { desktop: DESKTOP, portrait: PORTRAIT, landscape: LANDSCAPE };
+  const view = views[only as 'desktop'];
+  const first = parseDay('2026-12-25')!;
+  const jobs = SHIP_IDS.filter((s) => !onlyShip || s === onlyShip).flatMap((ship) => [ship, dayText(first + Array.from({ length: 8 }, (_, i) => i).find((i) => dayShip(first + i) === ship)!)].map((what) => ({ ship, what })));
+  const one = async ({ ship, what }: { ship: string; what: string }) => {
+    const day = parseDay(what);
+    const p = await open(view, day === null ? 'debug&seed=7' : `debug&daily=${what}`, withSave({ ...ALL, ship }), day === null ? undefined : `${what}T04:00:00Z`);
+    await p.click(day === null ? '#start' : '#d-start');
+    await phaseIs(p, 'playing');
+    const seen = new Set<string>();
+    let shown = 0;
+    let hit = 0;
+    const why = new Set<string>();
+    let snapped = false;
+    for (let i = 0; i < 75; i++) {
+      // 偶爾開火，讓船離開中央
+      if (i % 25 === 8) {
+        await p.mouse.move(view.viewport.width / 2, view.viewport.height * (i % 50 === 8 ? 0.1 : 0.9));
+        await p.mouse.down();
+      }
+      if (i % 25 === 16) await p.mouse.up();
+      const r = await p.evaluate(() => {
+        const g = (window as any).__recoil;
+        const c = document.getElementById('coach')!;
+        if (!c.classList.contains('show')) return null;
+        const range = document.createRange();
+        range.selectNodeContents(c);
+        const b = range.getBoundingClientRect();
+        const over = (o: any, pad: number) => {
+          const q = g.renderer.toScreen(o.x, o.y);
+          const k = pad * g.renderer.scale;
+          return q.x > b.left - k && q.x < b.right + k && q.y > b.top - k && q.y < b.bottom + k;
+        };
+        const heavy = document.getElementById('heavy')!.getBoundingClientRect();
+        const hud = [...document.querySelectorAll('#score,#hull i,#wave,#combo.live,#heavy')].map((n) => ({ id: n.id || 'hull', h: n.getBoundingClientRect() }))
+          .find(({ h }) => h.width > 0 && h.left < b.right && h.right > b.left && h.top < b.bottom && h.bottom > b.top)?.id;
+        const inside = b.left >= 0 && b.right <= innerWidth && b.top >= 0 && b.bottom <= innerHeight;
+        return { text: c.textContent!, bad: [over(g.world.player, 16) && '船', g.world.enemies.some((e: any) => over(e, e.r)) && '敵人', hud && `介面 ${hud} ${[b.left, b.top, b.right, b.bottom].map(Math.round)}`, !inside && '出界'].filter(Boolean).join('、'), heavy: heavy.width };
+      });
+      if (r) {
+        shown++;
+        seen.add(r.text);
+        if (r.bad) {
+          hit++;
+          why.add(`${r.bad}：${r.text}`);
+        }
+        if (!snapped && i > 25) {
+          snapped = true;
+          await shot(p, `hint-${only}-${ship}${day === null ? '' : '-daily'}`);
+        }
+      }
+      await p.waitForTimeout(100);
+    }
+    check(`提示不擋東西 ${only} ${ship}${day === null ? '' : ' 每日'}`, hit === 0 && shown > 25 && seen.size > 0, { 看得到的次數: shown, 擋到: hit, 擋到什麼: [...why], 提示: [...seen] });
+    await p.close();
+  };
+  // 一次開兩頁，免得執行機太忙
+  for (let i = 0; i < jobs.length; i += 2) await Promise.all(jobs.slice(i, i + 2).map(one));
+}
+
+/** 冰壺煞車與路線、重錘落點與取消蓄力、舊成績 */
+async function feel(): Promise<void> {
+  const p = await open(PORTRAIT, 'debug&seed=7', withSave({ ...ALL, ship: 'puck' }));
+  await p.tap('#start');
+  let cdp = await p.context().newCDPSession(p);
+  const touch = (type: string, x: number, y: number) => cdp.send('Input.dispatchTouchEvent', { type: type as 'touchStart', touchPoints: [{ x, y, id: 1 }] });
+  await p.waitForTimeout(700);
+  await touch('touchStart', 150, 690);
+  await touch('touchMove', 150, 640);
+  await p.waitForTimeout(700);
+  await touch('touchEnd', 150, 640);
+  await p.waitForTimeout(100);
+  const a = await state(p);
+  await shot(p, 'puck-path');
+  await touch('touchStart', 150, 640);
+  await touch('touchMove', 150, 695);
+  await p.waitForFunction(() => (window as any).__recoil.world.player.gunCd > 0);
+  await touch('touchEnd', 150, 695);
+  await p.waitForTimeout(60);
+  const b = await state(p);
+  check('觸控冰壺：放手繼續滑，反向一槍就慢下來', a.vy > 120 && Math.abs(b.vy) < a.vy * 0.4, { 滑行: Math.round(a.vy), 煞車後: Math.round(b.vy) });
+  await p.close();
+
+  const h = await open(PORTRAIT, 'debug&seed=7', withSave({ ...ALL, ship: 'hammer' }));
+  await h.tap('#start');
+  cdp = await h.context().newCDPSession(h);
+  await h.waitForTimeout(700);
+  await touch('touchStart', 150, 690);
+  await touch('touchMove', 190, 660);
+  await h.waitForTimeout(700);
+  await shot(h, 'hammer-landing');
+  await touch('touchMove', 152, 688);
+  await touch('touchEnd', 152, 688);
+  await h.waitForTimeout(150);
+  const c = await h.evaluate(() => { const w = (window as any).__recoil.world; return { wind: w.player.wind, shots: w.shots.length, v: Math.hypot(w.player.vx, w.player.vy) }; });
+  check('觸控重錘：拖回中心放開就取消，不會開砲', c.wind === 0 && c.shots === 0 && c.v < 5, c);
+  await h.close();
+
+  const o = await open(PORTRAIT, 'debug&daily=2026-12-25', withSave({ version: 1, days: { '2026-12-25': { best: 12340, tries: 2 } }, lastDay: 20812, streak: 1, dailies: 2 }), '2026-12-25T08:00:00Z');
+  check('調整前的每日最佳仍看得到，另外標示', (await o.textContent('#d-info'))!.includes('12,340') && (await o.textContent('#d-best')) === '–' && (await o.textContent('#d-streak')) === '1');
+  await look(o, 'daily-old-best');
+  await o.close();
 }
 
 /** 給結算畫面一組看得出效果的成績 */
@@ -288,7 +395,7 @@ async function ships(): Promise<void> {
   await touch('touchEnd', 170, 640);
   await m.waitForTimeout(120);
   const b = await state(m);
-  check('觸控重錘：按住蓄滿、放開射擊並往反方向飛', a.wind === 1 && a.shots === 0 && b.vx < -200, { ...a, vx: Math.round(b.vx) });
+  check('觸控重錘：按住蓄滿、放開射擊並往反方向飛', a.wind === 1 && a.shots === 0 && b.vx < -120, { ...a, vx: Math.round(b.vx) });
   await m.close();
 
   // 火舌：滑鼠連噴到過熱
@@ -316,32 +423,53 @@ async function ships(): Promise<void> {
   }
 }
 
-/** 正常速度、不改任何數值，自動玩家用真的滑鼠或觸控從開局打到打倒頭目或死亡 */
-async function full(touchMode: boolean): Promise<void> {
-  const p = await open(touchMode ? PORTRAIT : { viewport: { width: 1280, height: 720 } }, touchMode ? 'debug&daily=2026-12-25' : 'debug&seed=7');
-  await (touchMode ? p.tap('#d-start') : p.click('#start'));
+/**
+ * 正常速度、不改任何數值，自動玩家用真的滑鼠或觸控玩一整局。
+ * 用法：full <mouse|touch> <船|日期> [自動玩家種子] [stop]；給日期就是玩那天的每日挑戰，加 stop 則打倒頭目就停。
+ */
+async function full(input: string, what: string, seed: number, stopAtBoss: boolean): Promise<void> {
+  const touchMode = input === 'touch';
+  const day = parseDay(what);
+  const view = touchMode ? PORTRAIT : { viewport: { width: 1280, height: 720 } };
+  const p = day === null
+    ? await open(view, `debug&seed=${seed}`, withSave({ ...ALL, ship: what }))
+    : await open(view, `debug&daily=${what}`, undefined, `${what}T04:00:00Z`);
+  const go = day === null ? '#start' : '#d-start';
+  await (touchMode ? p.tap(go) : p.click(go));
   await phaseIs(p, 'playing');
   const cdp = await p.context().newCDPSession(p);
   const o = { x: 195, y: 700 };
   type Pt = { x: number; y: number; id: number };
   const touch = (type: string, touchPoints: Pt[]) => cdp.send('Input.dispatchTouchEvent', { type: type as 'touchStart', touchPoints });
-  const bot = skilledBot(11, 0, 0.05);
+  const bot = skilledBot(seed, 0, 0.05);
   let down = false;
+  let last = { x: o.x, y: o.y, id: 1 };
   let steps = 0;
+  let want: number | null = null;
+  let off = 0;
+  let aimed = 0;
+  const hurts: string[] = [];
+  let hp = 4;
   const t0 = Date.now();
+  // 每次讀取都重新送出整個場面，自動玩家在瀏覽器外面做決定
   const read = () => p.evaluate(() => {
     const g = (window as any).__recoil;
     const { rng, cardRng, plan, events, ...w } = g.world;
-    return { phase: g.phase as string, w, flip: g.renderer.flip as boolean };
+    const { x, y } = g.renderer.toScreen(w.player.x, w.player.y);
+    return { phase: g.phase as string, w, flip: g.renderer.flip as boolean, ship: { x, y } };
   });
   let s = await read();
-  while (Date.now() - t0 < 420000) {
+  while (Date.now() - t0 < 400000) {
     s = await read();
-    if (s.phase === 'results' || s.w.bossesDown > 0) break;
+    if (s.phase === 'results' || (stopAtBoss && s.w.bossesDown > 0)) break;
+    if (s.w.player.hp < hp) hurts.push(`${s.w.t.toFixed(0)}秒`);
+    hp = s.w.player.hp;
     if (s.phase === 'picking') {
+      if (down) await (touchMode ? touch('touchEnd', [last]) : p.mouse.up());
+      down = false;
+      want = null;
       await p.waitForTimeout(700);
       await (touchMode ? p.tap('.card') : p.keyboard.press('1'));
-      down = false;
       await p.waitForTimeout(60);
       continue;
     }
@@ -349,20 +477,26 @@ async function full(touchMode: boolean): Promise<void> {
       await p.waitForTimeout(50);
       continue;
     }
+    if (want !== null) {
+      aimed++;
+      if (Math.cos(s.w.player.aim - want) < 0.9) off++;
+    }
     const i = bot(s.w as unknown as World);
     const aim = s.flip ? Math.PI / 2 - i.aim : i.aim;
     steps++;
     if (touchMode) {
       const at = { x: o.x + Math.cos(aim) * 50, y: o.y + Math.sin(aim) * 50, id: 1 };
-      if (i.fire && !down) await touch('touchStart', [{ ...o, id: 1 }]);
-      if (i.fire) await touch('touchMove', [at]);
-      else if (down) await touch('touchEnd', [at]);
-      if (i.heavy && i.fire) {
+      // 放開重錘前先轉到要打的方向
+      if (!down && (i.fire || i.heavy)) await touch('touchStart', [{ ...o, id: 1 }]);
+      if (down || i.fire || i.heavy) await touch('touchMove', [at]);
+      if (i.heavy) {
         await touch('touchStart', [at, { x: 330, y: 500, id: 2 }]);
         await touch('touchEnd', [{ x: 330, y: 500, id: 2 }]);
       }
+      if (!i.fire && (down || i.heavy)) await touch('touchEnd', [at]);
+      last = at;
     } else {
-      const ship = (await state(p)).ship;
+      const { ship } = s;
       const r = Math.min(...[
         Math.cos(aim) > 0 ? (1275 - ship.x) / Math.cos(aim) : (5 - ship.x) / Math.cos(aim),
         Math.sin(aim) > 0 ? (715 - ship.y) / Math.sin(aim) : (5 - ship.y) / Math.sin(aim), 220,
@@ -374,18 +508,22 @@ async function full(touchMode: boolean): Promise<void> {
         await p.mouse.up({ button: 'right' });
       }
     }
+    want = i.fire ? i.aim : null;
     down = i.fire;
   }
-  const name = touchMode ? 'full-daily' : 'full-normal';
-  await shot(p, name);
+  await shot(p, `full-${input}-${what}`);
   const { w } = s;
-  check('正常速度打到有結果（打倒頭目或死亡）', w.bossesDown > 0 || w.over, {
-    結果: w.bossesDown > 0 ? '打倒頭目' : '死亡', 船: w.ship, 遊戲秒數: Math.round(w.t), 實際秒數: Math.round((Date.now() - t0) / 1000), 波: w.wave, 分數: w.score, 剩餘血量: w.player.hp, 強化: w.picked, 決策次數: steps,
+  const secs = (Date.now() - t0) / 1000;
+  check(`正常速度完整一局 ${input} ${what}`, w.over || (stopAtBoss && w.bossesDown > 0), {
+    船: w.ship, 遊戲秒數: Math.round(w.t), 實際秒數: Math.round(secs), 波: w.wave, 分數: w.score, 打倒頭目: w.bossesDown, 強化: w.picked,
+    受傷: hurts, 每秒決策: +(steps / secs).toFixed(0), 方向沒跟上: `${off}/${aimed}`,
   });
 }
 
 if (part === 'daily') await daily();
 else if (part === 'share') await share();
 else if (part === 'ships') await ships();
-else await full(part === 'full-daily');
+else if (part === 'hints') await hints(process.argv[3] ?? 'portrait', process.argv[4]);
+else if (part === 'feel') await feel();
+else await full(process.argv[3] ?? 'mouse', process.argv[4] ?? 'comet', Number(process.argv[5] ?? 11), process.argv[6] === 'stop');
 await finish();

@@ -2,6 +2,8 @@ import type { Input } from '../sim/types.ts';
 
 const DEAD_ZONE = 9;
 const STICK = 64;
+/** 放開時離中心這麼近就取消蓄力 */
+const CANCEL = 16;
 
 /**
  * 滑鼠：指哪打哪，左鍵連射、右鍵或空白鍵重擊。
@@ -17,6 +19,8 @@ export class Controls {
   private heavy = new Set<string>();
   /** 按下又放開比一個畫面還快時，仍保留一次 */
   private heavyTap = false;
+  /** 重錘：手指拖回中心才放開，代表不想開砲 */
+  private cancel = false;
   private onTouchChange: () => void;
 
   constructor(surface: HTMLElement, heavyButton: HTMLElement, onTouchChange: () => void) {
@@ -24,7 +28,7 @@ export class Controls {
     surface.addEventListener('pointerdown', (e) => this.down(e, surface));
     surface.addEventListener('pointermove', (e) => this.move(e));
     for (const t of ['pointerup', 'pointercancel'] as const) {
-      surface.addEventListener(t, (e) => this.up(e));
+      surface.addEventListener(t, (e) => this.up(e, t === 'pointercancel'));
       heavyButton.addEventListener(t, (e) => this.releaseHeavy(`p${e.pointerId}`));
     }
     heavyButton.addEventListener('pointerdown', (e) => {
@@ -89,12 +93,14 @@ export class Controls {
     }
   }
 
-  private up(e: PointerEvent): void {
+  private up(e: PointerEvent, aborted: boolean): void {
     if (e.pointerType !== 'touch') {
       this.readMouse(e);
       return;
     }
     if (this.stick?.id === e.pointerId) {
+      const { ox, oy, x, y } = this.stick;
+      this.cancel = aborted || Math.hypot(x - ox, y - oy) < CANCEL;
       this.stick = null;
       this.fire = false;
     }
@@ -114,13 +120,13 @@ export class Controls {
     this.fire = false;
     this.stick = null;
     this.heavy.clear();
-    this.heavyTap = false;
+    this.heavyTap = this.cancel = false;
   }
 
   /** 選卡時放掉重擊，但保留正按著的連射，選完能接著打 */
   dropHeavy(): void {
     this.heavy.clear();
-    this.heavyTap = false;
+    this.heavyTap = this.cancel = false;
   }
 
   /** 游標在別的元素上移動時，同步準星位置 */
@@ -136,11 +142,11 @@ export class Controls {
       // 游標幾乎疊在船上時方向會亂跳，沿用上一個方向
       if (dx * dx + dy * dy > 36) this.aim = Math.atan2(dy, dx);
     }
-    return { aim: this.aim, fire: this.fire, heavy: this.heavy.size > 0 || this.heavyTap };
+    return { aim: this.aim, fire: this.fire, heavy: this.heavy.size > 0 || this.heavyTap, cancel: this.cancel };
   }
 
   /** 模擬至少跑過一步後呼叫，清掉短按的保留 */
   consumed(): void {
-    this.heavyTap = false;
+    this.heavyTap = this.cancel = false;
   }
 }

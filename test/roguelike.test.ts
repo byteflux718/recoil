@@ -211,6 +211,7 @@ describe('頭目', () => {
   it.each(weak)('貼身遇到深吸，朝頭目開槍能逃出爆炸範圍：%s', (_name, u) => {
     for (const [w, h] of arena) {
       const world = createWorld(4, w, h);
+      world.t = 54; // 第一隻頭目最早登場的時刻
       equip(world, u);
       spawnBoss(world);
       world.waveNew = false;
@@ -233,6 +234,7 @@ describe('頭目', () => {
 
   it('輕點一下重擊也能掙脫', () => {
     const world = createWorld(4, 1280, 720);
+    world.t = 54;
     spawnBoss(world);
     world.waveNew = false;
     world.wave = WAVE.bossEvery;

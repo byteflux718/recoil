@@ -20,6 +20,27 @@ export function applyRecoil(v: Velocity, aim: number, impulse: number, cap: numb
   limitSpeed(v, Math.min(SHIP.hardCap, Math.max(cap, before)));
 }
 
+/**
+ * 冰壺的後座力。朝滑行方向開槍時煞車力道是平常的 gain 倍，而且剛好停住、不會被推過頭，
+ * 所以「朝滑行方向開槍」就是可靠的煞車。慢速時照平常推，才推得動、也逃得出頭目的吸力。
+ * 回傳這一發算不算煞車。
+ */
+export function applyBrake(v: Velocity, aim: number, impulse: number, gain: number, cap: number): boolean {
+  const dx = -Math.cos(aim);
+  const dy = -Math.sin(aim);
+  const along = -(v.vx * dx + v.vy * dy);
+  const speed = Math.hypot(v.vx, v.vy);
+  // 瞄準和滑行方向差 30 度內完全算煞車，超過 60 度完全不算，中間漸變
+  const k = speed > 0 ? clamp((along / speed - 0.5) / 0.366, 0, 1) : 0;
+  const { vx, vy } = v;
+  applyRecoil(v, aim, impulse, cap);
+  if (k === 0 || along < impulse * 0.6) return false;
+  const cut = Math.min(along, impulse * gain);
+  v.vx = lerp(v.vx, vx + dx * cut, k);
+  v.vy = lerp(v.vy, vy + dy * cut, k);
+  return k > 0.5;
+}
+
 export function limitSpeed(v: Velocity, cap: number): void {
   const s = Math.hypot(v.vx, v.vy);
   if (s > cap) {

@@ -1,4 +1,5 @@
 import { HEAVY, SPAWN, SPLITTER, GUNNER, BOSS } from '../sim/config.ts';
+import { forecast } from '../sim/handling.ts';
 import { clamp, lerp } from '../sim/rules.ts';
 import type { Enemy, World } from '../sim/types.ts';
 import type { Effects } from './effects.ts';
@@ -131,7 +132,7 @@ export class Renderer {
     fx.grid.draw(ctx);
     this.drawDanger(world, fx, o);
     this.drawWalls(world, fx);
-    this.drawTrail(fx);
+    this.drawTrail(fx, world.ship === 'puck');
     this.drawFlames(world, o);
     this.drawZones(world);
     this.drawShards(world, o);
@@ -142,6 +143,7 @@ export class Renderer {
     for (const e of world.enemies) if (e.boss) this.drawBoss(e, o, fx);
     for (const e of world.enemies) if (!e.boss) this.drawEnemy(e, o);
     this.drawEnemyShots(world, o);
+    if (fx.shipVisible && !world.demo && !world.over) this.drawForecast(world);
     if (fx.shipVisible) this.drawShip(world, fx, o);
     this.drawRings(fx);
     this.drawPopups(fx);
@@ -171,7 +173,8 @@ export class Renderer {
     ctx.globalAlpha = 1;
   }
 
-  private drawTrail(fx: Effects): void {
+  /** twin：冰壺在冰上留下兩道刻痕，其他船是一條尾跡 */
+  private drawTrail(fx: Effects, twin: boolean): void {
     const { ctx } = this;
     const t = fx.trail;
     ctx.globalCompositeOperation = 'lighter';
@@ -182,10 +185,20 @@ export class Renderer {
       const a = t[i - 1]!;
       const b = t[i]!;
       ctx.globalAlpha = b.life * b.life * 0.42;
-      ctx.lineWidth = 1 + b.life * 11;
+      ctx.lineWidth = twin ? 3 : 1 + b.life * 11;
       ctx.beginPath();
-      ctx.moveTo(a.x, a.y);
-      ctx.lineTo(b.x, b.y);
+      if (twin) {
+        const d = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+        const ox = ((b.y - a.y) / d) * 9;
+        const oy = (-(b.x - a.x) / d) * 9;
+        for (const k of [1, -1]) {
+          ctx.moveTo(a.x + ox * k, a.y + oy * k);
+          ctx.lineTo(b.x + ox * k, b.y + oy * k);
+        }
+      } else {
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
+      }
       ctx.stroke();
     }
     ctx.lineCap = 'round';
@@ -326,13 +339,35 @@ export class Renderer {
     ctx.globalCompositeOperation = 'source-over';
   }
 
+  /** 火舌的子彈畫成越飛越散的火焰，看得出射程到哪裡 */
+  private drawTongues(world: World, o: FrameOptions): void {
+    const { ctx } = this;
+    ctx.globalCompositeOperation = 'lighter';
+    for (const s of world.shots) {
+      if (s.heavy || s.homing) continue;
+      const x = lerp(s.px, s.x, o.alpha);
+      const y = lerp(s.py, s.y, o.alpha);
+      const age = clamp(1 - s.life / world.gun.shotLife, 0, 1);
+      this.glow(COLOR.flame, x, y, 14 + 24 * age, 0.95 - 0.65 * age);
+      ctx.fillStyle = '#d8f6ff';
+      ctx.globalAlpha = 0.9 * (1 - age);
+      ctx.beginPath();
+      ctx.arc(x, y, 3 + 5 * age, 0, TAU);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
+  }
+
   private drawShots(world: World, o: FrameOptions): void {
     const { ctx } = this;
+    const tongues = world.ship === 'flare';
+    if (tongues) this.drawTongues(world, o);
     for (const homing of [false, true]) {
       ctx.beginPath();
       let thick = 1;
       for (const s of world.shots) {
-        if (s.heavy || s.homing !== homing) continue;
+        if (s.heavy || s.homing !== homing || (tongues && !homing)) continue;
         const x = lerp(s.px, s.x, o.alpha);
         const y = lerp(s.py, s.y, o.alpha);
         ctx.moveTo(x, y);
@@ -643,6 +678,27 @@ export class Renderer {
     // 全場只有自己是實心的，混亂時一眼就找得到
     drawHull(ctx, world.ship, COLOR.ship, '#ffffff');
     ctx.restore();
+  }
+
+  /** 冰壺的滑行路線、重錘放開後的落點 */
+  private drawForecast(world: World): void {
+    const { ctx } = this;
+    const path = forecast(world);
+    if (path.length === 0) return;
+    ctx.fillStyle = ctx.strokeStyle = COLOR.ship;
+    path.forEach((q, i) => {
+      ctx.globalAlpha = 0.75 - (i / path.length) * 0.5;
+      ctx.beginPath();
+      ctx.arc(q.x, q.y, 3, 0, TAU);
+      ctx.fill();
+    });
+    const end = path.at(-1)!;
+    ctx.globalAlpha = 0.6;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(end.x, end.y, 12, 0, TAU);
+    ctx.stroke();
+    ctx.globalAlpha = 1;
   }
 
   /** 重錘的蓄力、火舌的熱度，畫在船旁邊，不用移開視線 */

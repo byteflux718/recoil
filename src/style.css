@@ -78,16 +78,19 @@ body:not([data-phase='playing'], [data-phase='paused'], [data-phase='dying'], [d
 #coach {
   word-break: keep-all;
   position: fixed;
-  inset: auto 16px calc(var(--safe-b) + 13vh);
+  inset: calc(var(--safe-t) + 124px) 16px auto;
   text-align: center;
   font-size: 19px;
   font-weight: 600;
   text-shadow: 0 0 12px var(--bg), 0 0 4px var(--bg);
   opacity: 0;
-  transition: opacity 0.35s;
   pointer-events: none;
 }
-#coach.show { opacity: 1; }
+/* 淡入，但要讓開時立刻消失 */
+#coach.show { opacity: 1; transition: opacity 0.15s; }
+#coach.low { inset: auto 16px calc(var(--safe-b) + 18px); }
+/* 讓開重擊鈕 */
+body.touch #coach.low { left: calc(var(--safe-l) + 124px); right: calc(var(--safe-r) + 124px); }
 
 #tools { position: fixed; top: calc(var(--safe-t) + 16px); right: calc(var(--safe-r) + 16px); display: flex; gap: 6px; z-index: 3; }
 #tools button {
@@ -273,6 +276,8 @@ button { font-family: inherit; }
   .card-icon { width: 50px; height: 50px; }
   .card-text { gap: 5px; }
   .keys { flex-direction: column; align-items: center; }
+  #coach { font-size: 17px; }
+  body.touch #coach.low { left: 16px; }
   #ship-list { flex-direction: column; gap: 12px; }
   .ship-card { flex: none; flex-direction: row; gap: 14px; padding: 16px 14px; text-align: left; }
   .ship-card .hull-svg { width: 84px; height: 65px; }
@@ -308,7 +313,7 @@ button { font-family: inherit; }
   .card-text { gap: 5px; }
   #banner { top: 26vh; }
   #r-score { font-size: 50px; }
-  #coach { bottom: 24px; }
+  #coach { top: calc(var(--safe-t) + 84px); }
   #results .menu-row, #daily .menu-row { gap: 10px; }
   #r-build { max-width: none; font-size: 15px; gap: 6px 12px; }
   /* 每日挑戰：資訊在左、按鈕在右 */

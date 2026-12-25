@@ -23,6 +23,8 @@ export class Sound {
   private beatAt = 0;
   private beat = 0;
   muted: boolean;
+  /** 冰壺撞牆的聲音比較清脆 */
+  ice = false;
 
   constructor(muted: boolean) {
     this.muted = muted;
@@ -152,6 +154,9 @@ export class Sound {
         this.tone({ type: 'sine', from: 880, dur: 0.09, gain: 0.12 });
         this.tone({ type: 'sine', from: 1320, dur: 0.14, gain: 0.12, delay: 0.06 });
         break;
+      case 'brake':
+        if (this.ok('brake', 0.1)) this.noise({ from: 5200, to: 1800, dur: 0.16, gain: 0.28, q: 1.5 });
+        break;
       case 'windFull':
         if (this.ok('wind', 0.1)) this.tone({ type: 'sine', from: 990, dur: 0.07, gain: 0.12 });
         break;
@@ -181,6 +186,7 @@ export class Sound {
         if (this.ok('dash', 0.08)) this.noise({ from: 400, to: 1900, dur: 0.28, gain: 0.3, q: 2 });
         break;
       case 'wall':
+        if (e.speed > 100 && this.ice && this.ok('ice', 0.08)) this.tone({ type: 'triangle', from: 1240, to: 820, dur: 0.16, gain: 0.16 });
         if (e.speed > 150 && this.ok('wall', 0.08)) {
           this.tone({ type: 'sine', from: 170, to: 70, dur: 0.1, gain: 0.35 * Math.min(1, e.speed / 600) });
         }

@@ -64,7 +64,9 @@ if (part === 'daily') {
     for (const [arena, w, h] of [['桌面', 1280, 720], ['手機', 526, 1140]] as const) {
       const cells = Object.entries({ 生手: beginner, 普通: normal, 熟練: expert }).map(([name, make]) => {
         const r = sample(w, h, make, undefined, ship);
-        return `${name} ${q(r.t, 0.5).toFixed(0)} 秒 ${q(r.score, 0.5)} 分 頭目 ${pct(r.beat)}`;
+        const mean = r.t.reduce((a, b) => a + b, 0) / runs;
+        const se = Math.sqrt(r.t.reduce((a, b) => a + (b - mean) ** 2, 0) / runs / runs);
+        return `${name} ${mean.toFixed(0)}±${se.toFixed(0)} 秒 ${q(r.score, 0.5)} 分 頭目 ${pct(r.beat)}`;
       });
       console.log(`${ship.padEnd(7)} ${arena}  ${cells.join('｜')}`);
     }

@@ -82,6 +82,7 @@ describe('後座力', () => {
 describe('速度上限', () => {
   it('連射再久也不超過連射上限', () => {
     const w = withDummy(quiet(40000, 4000));
+    w.t = 200; // 開局手感已完全放開
     let top = 0;
     for (let i = 0; i < 1200; i++) {
       step(w, { ...idle, fire: true }, STEP);
@@ -105,6 +106,7 @@ describe('速度上限', () => {
 
   it('放開後因阻力慢下來', () => {
     const w = withDummy(quiet());
+    w.t = 200;
     w.player.vx = 400;
     run(w, idle, 1);
     expect(speed(w)).toBeLessThan(200);
@@ -115,8 +117,9 @@ describe('速度上限', () => {
 describe('邊界', () => {
   it('撞牆反彈、損失一些速度，而且永遠留在場內', () => {
     const w = withDummy(quiet(600, 600));
+    w.t = 200;
     w.player.vx = -500;
-    const ev = run(w, idle, 1);
+    const ev = run(w, idle, 1.6);
     expect(ev.some((e) => e.type === 'wall')).toBe(true);
     expect(w.player.vx).toBeGreaterThan(0);
     expect(w.player.vx).toBeLessThan(500);

@@ -1,8 +1,9 @@
 import { BOSS, STEP } from './config.ts';
 import { Rng } from './rng.ts';
+import { handling, thrustNow } from './handling.ts';
 import type { Input, World } from './types.ts';
 import { bossPull } from './boss.ts';
-import { thrust, type CardId } from './upgrades.ts';
+import { type CardId } from './upgrades.ts';
 import { choose } from './waves.ts';
 import { step } from './world.ts';
 
@@ -62,17 +63,22 @@ function nearest(w: World) {
 const release = (w: World, i: Input): Input => (w.gun.windup && w.player.wind >= 1 ? { ...i, fire: false } : i);
 
 /** 會同時考慮攻擊和閃躲的玩家；每 react 秒才重新決定一次，瞄準有誤差 */
-export function skilledBot(seed: number, react = 0.18, wobble = 0.08): Bot {
+export function skilledBot(seed: number, react = 0.18, wobble = 0.08, taps = false): Bot {
   const rng = new Rng(seed);
   let out: Input = { aim: 0, fire: false, heavy: false };
   let next = 0;
+  /** 重錘遇到危險時不等蓄滿，先放開小推一下 */
+  let hurry = false;
+  const release = (w: World, i: Input): Input =>
+    w.gun.windup && (w.player.wind >= 1 || (hurry && w.player.wind > 0.2 && w.player.gunCd === 0)) ? { ...i, fire: false } : i;
   return (w) => {
     if (out.heavy) out = { ...out, heavy: false };
     if (w.t < next) return release(w, out);
     next = w.t + react;
     const p = w.player;
     const look = 0.42;
-    const accel = thrust(w.gun);
+    const accel = thrustNow(w);
+    const hand = handling(w);
     const boss = w.boss;
     const pull = bossPull(w);
     const dangerAt = (x: number, y: number) => {
@@ -98,8 +104,11 @@ export function skilledBot(seed: number, react = 0.18, wobble = 0.08): Bot {
       const a = (i / 24) * Math.PI * 2;
       const push = i < 0 ? 0 : accel;
       const toward = boss ? Math.atan2(boss.y - p.y, boss.x - p.x) : 0;
-      const x = p.x + p.vx * look + 0.5 * (Math.cos(toward) * pull - Math.cos(a) * push) * look * look;
-      const y = p.y + p.vy * look + 0.5 * (Math.sin(toward) * pull - Math.sin(a) * push) * look * look;
+      // 阻力讓滑行距離變短
+      const drag = i < 0 ? hand.coast : hand.drag;
+      const slide = (1 - Math.exp(-drag * look)) / drag;
+      const x = p.x + p.vx * slide + 0.5 * (Math.cos(toward) * pull - Math.cos(a) * push) * look * look;
+      const y = p.y + p.vy * slide + 0.5 * (Math.sin(toward) * pull - Math.sin(a) * push) * look * look;
       let score = -3 * dangerAt(x, y) - dangerAt(p.x + (x - p.x) / 2, p.y + (y - p.y) / 2);
       let aim = a;
       if (i >= 0) {
@@ -118,6 +127,7 @@ export function skilledBot(seed: number, react = 0.18, wobble = 0.08): Bot {
         out = { aim: aim + rng.range(-wobble, wobble), fire: i >= 0, heavy: false };
       }
     }
+    hurry = taps && w.gun.windup && dangerAt(p.x + p.vx * 0.2, p.y + p.vy * 0.2) > 0.6;
     if (p.heavyCd === 0 && dangerAt(p.x + p.vx * 0.2, p.y + p.vy * 0.2) > 0.95) out.heavy = true;
     return release(w, out);
   };

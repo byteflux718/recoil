@@ -3,7 +3,7 @@ import { addEnemy, blastPlayer } from './combat.ts';
 import { steer } from './enemies.ts';
 import { clamp } from './rules.ts';
 import type { BossMode, BossState, Enemy, World } from './types.ts';
-import { thrust } from './upgrades.ts';
+import { thrustNow } from './handling.ts';
 
 /**
  * 頭目「奇點」：一直把玩家往自己吸。
@@ -39,7 +39,7 @@ export function bossPull(world: World): number {
   const base = b.mode === 'inhale' ? BOSS.pull.inhale : BOSS.pull.idle;
   const d = Math.hypot(e.x - world.player.x, e.y - world.player.y);
   const fade = clamp(1.15 - d / 1100, 0.45, 1);
-  return Math.min(base * (b.rage ? BOSS.pull.rage : 1) * fade, thrust(world.gun) * BOSS.pullCap);
+  return Math.min(base * (b.rage ? BOSS.pull.rage : 1) * fade, thrustNow(world) * BOSS.pullCap);
 }
 
 function enter(world: World, e: Enemy, b: BossState, mode: BossMode, dur: number): void {

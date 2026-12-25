@@ -1,4 +1,5 @@
 import { BOSS, COMBO, ENEMY, SHARD, SHIP, SPLITTER, type EnemyKind } from './config.ts';
+import { SHIPS } from './ships.ts';
 import { applyRecoil, circlesHit, clamp, multiplier } from './rules.ts';
 import type { Body, Enemy, GameEvent, World } from './types.ts';
 
@@ -131,7 +132,7 @@ export function hurtPlayer(world: World, fromX: number, fromY: number): void {
     world.events.push({ type: 'death', x: p.x, y: p.y });
     return;
   }
-  p.invuln = SHIP.invuln;
+  p.invuln = SHIPS[world.ship].grace;
   const d = Math.hypot(p.x - fromX, p.y - fromY) || 1;
   p.vx = ((p.x - fromX) / d) * SHIP.hitKnock;
   p.vy = ((p.y - fromY) / d) * SHIP.hitKnock;

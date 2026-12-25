@@ -4,10 +4,10 @@ import { UNLOCK, unlocked, type Progress } from './progress.ts';
 
 /** 每艘船的名字、操作方式和開局提示 */
 export const SHIP_TEXT: Record<ShipId, { name: string; how: string; hint: string }> = {
-  comet: { name: '彗星', how: '連射推進，又穩又好控制', hint: '' },
-  puck: { name: '冰壺', how: '重彈一推滑很遠，撞牆原速彈回', hint: '冰壺不會自己停，往滑行方向開槍才能煞車' },
-  flare: { name: '火舌', how: '近距離噴射，推力綿密，噴太久會過熱', hint: '火舌射程短、要靠近打；外圈轉滿就會過熱' },
-  hammer: { name: '重錘', how: '按住蓄力，放開才射，一發轟飛自己', hint: '按住蓄力，放開才會開砲' },
+  comet: { name: '彗星', how: '平穩加速，放手就慢慢停', hint: '' },
+  puck: { name: '冰壺', how: '一推就一直滑，朝滑行方向開一槍就煞住', hint: '冰壺會一直滑，朝滑行方向開一槍就煞住' },
+  flare: { name: '火舌', how: '噴就走、放就停，射程短，噴太久會過熱', hint: '噴就走、放就停，外圈轉滿會過熱' },
+  hammer: { name: '重錘', how: '按住蓄力，放開才跳一大步，震開身邊敵人', hint: '按住蓄力、放開才跳，輕點只跳一小步' },
 };
 
 /** 選船畫面的四張卡。內容全部來自固定文字和數字。 */

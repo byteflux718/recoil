@@ -135,7 +135,7 @@ function openDaily(which: number, note = ''): void {
   el.dBest.textContent = r?.best ? fmt.format(r.best) : '–';
   el.dTries.textContent = String(r?.tries ?? 0);
   el.dStreak.textContent = String(currentStreak(progress, today()));
-  el.dInfo.textContent = `第 ${day - FIRST_DAY + 1} 期。同一天大家的飛船、場地、出怪順序和抽卡規則都一樣，可以重複挑戰。`;
+  el.dInfo.textContent = `第 ${day - FIRST_DAY + 1} 期。同一天大家的飛船、場地、出怪順序和抽卡規則都一樣，可以重複挑戰。${r?.old ? `飛船調整前的最佳是 ${fmt.format(r.old)} 分，手感不同，不能直接比。` : ''}`;
   el.dToday.hidden = !past;
   shownLeft = '';
   updateCountdown();
@@ -191,6 +191,8 @@ function startGame(daily: number | null = null): void {
   shown.score = shown.hp = shown.maxHp = shown.combo = shown.picks = shown.wave = -1;
   slow = bannerT = 0;
   el.banner.classList.remove('show');
+  planTips();
+  sound.ice = world.ship === 'puck';
   setPhase('playing');
   sound.unlock();
   sound.ui();
@@ -415,24 +417,58 @@ function updateHud(): void {
     el.stick.style.transform = `translate(${s.ox}px, ${s.oy}px)`;
     (el.stick.firstElementChild as HTMLElement).style.transform = `translate(${s.x - s.ox}px, ${s.y - s.oy}px)`;
   }
-  updateCoach();
 }
 
-/** 前幾局在開頭提示操作 */
-const plays = Number(load('plays')) || 0;
-let coachText = '';
-function updateCoach(): void {
-  let text = '';
+/** 前幾局在開頭依序提示操作：text 至少要看得到這麼久，from 是最早出現的時間 */
+let tips: { text: string; from: number; left: number }[] = [];
+function planTips(): void {
+  const tip = (text: string, from: number, left = 4) => tips.push({ text, from, left });
+  const novice = (Number(load('plays')) || 0) < 3;
   const { hint } = SHIP_TEXT[world.ship];
-  if (hint && progress.plays[world.ship] < 2 && !world.over && world.t < 7) text = hint;
-  else if (plays < 3 && !world.over) {
-    if (world.t < 5) text = controls.touch ? '往敵人拖曳開火，船會往反方向飛' : '按住左鍵開火，船會往反方向飛';
-    else if (world.t > 11 && world.t < 16) text = controls.touch ? '被包圍時：按住重擊鈕再放開' : '被包圍時：按住右鍵再放開';
+  tips = [];
+  if (novice) tip(controls.touch ? '往敵人拖曳開火，船會往反方向飛' : '按住左鍵開火，船會往反方向飛', 0);
+  if (hint && progress.plays[world.ship] < 2) tip(hint, 0);
+  else if (novice && world.ship === 'comet') tip('輕點只推一小步，按住才會加速', 0);
+  if (novice) tip(controls.touch ? '被包圍時：按住重擊鈕再放開' : '被包圍時：按住右鍵再放開', 11);
+}
+
+/** 提示要放的位置會不會蓋到船、敵人、即將出現的敵人或手指 */
+function covers(r: DOMRect): boolean {
+  const near = (x: number, y: number, pad: number) => x > r.left - pad && x < r.right + pad && y > r.top - pad && y < r.bottom + pad;
+  const at = (b: { x: number; y: number }, pad: number) => {
+    const q = renderer.toScreen(b.x, b.y);
+    return near(q.x, q.y, pad * renderer.scale);
+  };
+  const p = world.player;
+  if (at(p, 46) || at({ x: p.x + p.vx * 0.3, y: p.y + p.vy * 0.3 }, 30)) return true;
+  if (world.enemies.some((e) => at(e, e.r + 10)) || world.warnings.some((m) => at(m, 34)) || world.enemyShots.some((b) => at(b, 12))) return true;
+  const s = controls.stick;
+  return s !== null && near(s.ox, s.oy, 70);
+}
+
+let coachText = '';
+function updateCoach(dt: number): void {
+  while (tips[0] && tips[0].left <= 0) tips.shift();
+  const tip = tips[0];
+  let show = false;
+  if (tip && phase === 'playing' && world.t >= tip.from && world.t < 28) {
+    if (coachText !== tip.text) el.coach.textContent = coachText = tip.text;
+    // 場地下方有空位（直向的每日挑戰）就放那裡，不然先放上面；都會擋到就先不顯示
+    const spare = innerHeight - renderer.toScreen(renderer.worldW, renderer.worldH).y;
+    const stay = el.coach.classList.contains('low');
+    const order = spare > 56 ? [true, false] : el.coach.classList.contains('show') ? [stay, !stay] : [false, true];
+    for (const low of order) {
+      el.coach.classList.toggle('low', low);
+      if (!low && bannerT > 0) continue;
+      // 文字置中，只算文字真正佔到的範圍
+      const range = document.createRange();
+      range.selectNodeContents(el.coach);
+      show = !covers(range.getBoundingClientRect());
+      if (show) break;
+    }
+    if (show) tip.left -= dt;
   }
-  if (text === coachText) return;
-  coachText = text;
-  if (text) el.coach.textContent = text;
-  el.coach.classList.toggle('show', text !== '');
+  el.coach.classList.toggle('show', show);
 }
 
 // ---------- 主迴圈 ----------
@@ -516,7 +552,10 @@ function frame(now: number): void {
   if (demo) {
     logoKick *= Math.exp(-9 * dt);
     el.logo.style.transform = motion.matches ? '' : `translateX(${logoKick.toFixed(2)}px)`;
-  } else updateHud();
+  } else {
+    updateHud();
+    updateCoach(dt);
+  }
   frames.push({ gap: gap * 1000, sim: t1 - t0, draw: performance.now() - t1 });
   if (frames.length > 600) frames.shift();
 

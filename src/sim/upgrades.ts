@@ -41,12 +41,14 @@ export interface Loadout {
   mineR: number;
   /** 沒開火時的阻力；重錘是蓄滿後繼續按住時 */
   coastDrag: number;
+  start: { push: number; cap: number; drag: number; coast: number };
   drag: number;
   bounce: number;
   speed: number;
   spray: number;
   /** 自己的反彈彈打到自己時的總推力 */
   selfPush: number;
+  brakeGain: number;
   windup: boolean;
   heat: { time: number; cool: number; resume: number } | null;
   duty: number;
@@ -83,11 +85,13 @@ export function loadout(u: Upgrades, ship: ShipId = 'comet'): Loadout {
     mineDmg: at(u.mine, [0, 6, 11]),
     mineR: at(u.mine, [0, 135, 165]),
     drag: s.drag,
-    coastDrag: u.brake ? 5.5 : s.drag,
+    coastDrag: u.brake ? Math.max(5.5, s.coast) : s.coast,
+    start: s.start,
     bounce: s.bounce,
     speed: s.speed,
     spray: s.spray,
     selfPush: Math.min(260, s.recoil * 1.6),
+    brakeGain: s.brakeGain,
     windup: s.windup,
     heat: s.heat,
     duty: dutyOf(s),

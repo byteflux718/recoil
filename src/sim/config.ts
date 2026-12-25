@@ -108,5 +108,8 @@ export const BOSS = {
   adds: { every: 4.2, max: 3 },
 };
 
+/** 開局手感比較慢比較穩：先維持 hold 秒，再用 span 秒平滑放開。第一隻頭目最早在 54 秒登場，那時要完全放開才逃得出吸力 */
+export const EASE = { hold: 6, span: 48 };
+
 /** 強化疊加後的硬上限 */
 export const CAP = { pellets: 5, recoil: 230, shots: 160, flames: 60, mines: 4 };

@@ -3,9 +3,10 @@ import { bounce, damage, hurtPlayer, blastPlayer, ownBlast, shockwave } from './
 import { CAP, GUN, HEAVY, SHARD, SHIP, SPAWN, SPLITTER } from './config.ts';
 import { separate, steer, stepGunner, stepSplitter, turnToward } from './enemies.ts';
 import { Rng } from './rng.ts';
-import { applyRecoil, circlesHit, clamp, difficulty, lerp, limitSpeed, multiplier, segmentHitsCircle } from './rules.ts';
+import { applyBrake, applyRecoil, circlesHit, clamp, difficulty, lerp, limitSpeed, multiplier, segmentHitsCircle } from './rules.ts';
 import { SHIPS, type ShipId } from './ships.ts';
 import type { Enemy, Input, Shot, World } from './types.ts';
+import { handling, ramSpeedNow, TAP } from './handling.ts';
 import { loadout, noUpgrades } from './upgrades.ts';
 import { stepWaves, threat, waveLength } from './waves.ts';
 
@@ -102,8 +103,10 @@ function stepPlayer(world: World, input: Input, dt: number): void {
       const before = p.wind;
       p.wind = Math.min(1, p.wind + dt / gun.interval);
       if (before < 1 && p.wind === 1) world.events.push({ type: 'windFull' });
+    } else if (input.cancel) {
+      p.wind = 0;
     } else if (p.wind > 0 && p.gunCd === 0) {
-      fireGun(world, Math.max(MIN_WIND, p.wind));
+      fireGun(world, p.wind);
       p.wind = 0;
     }
   } else if (input.fire && p.gunCd === 0 && !p.hot) {
@@ -120,7 +123,8 @@ function stepPlayer(world: World, input: Input, dt: number): void {
 
   // 重錘放開才射，若放開就煞車會煞掉剛得到的推力，所以改成蓄滿後按著才算停火
   const coasting = !p.charging && (gun.windup ? p.wind >= 1 : !input.fire);
-  const drag = Math.exp(-(coasting ? gun.coastDrag : gun.drag) * dt);
+  const hand = handling(world);
+  const drag = Math.exp(-(coasting ? hand.coast : hand.drag) * dt);
   p.vx *= drag;
   p.vy *= drag;
   const pull = bossPull(world);
@@ -130,8 +134,8 @@ function stepPlayer(world: World, input: Input, dt: number): void {
     p.vy += Math.sin(a) * pull * dt;
   }
   const speed = Math.hypot(p.vx, p.vy);
-  if (speed > gun.speedCap) {
-    limitSpeed(p, Math.min(SHIP.hardCap, gun.speedCap + (speed - gun.speedCap) * Math.exp(-SHIP.overDrag * dt)));
+  if (speed > hand.cap) {
+    limitSpeed(p, Math.min(SHIP.hardCap, hand.cap + (speed - hand.cap) * Math.exp(-SHIP.overDrag * dt)));
   }
   p.x += p.vx * dt;
   p.y += p.vy * dt;
@@ -151,27 +155,31 @@ function addShot(world: World, aim: number, speed: number, r: number, dmg: numbe
   });
 }
 
-/** 重錘輕點一下的最低力道 */
-const MIN_WIND = 0.2;
-
-/** power 是蓄力比例；連射的船永遠是 1 */
-function fireGun(world: World, power = 1): void {
+/** wind 是蓄力比例；連射的船永遠是 1 */
+function fireGun(world: World, wind = 1): void {
+  const power = Math.max(TAP.dmg, wind);
+  const push = lerp(TAP.push, 1, wind);
   const p = world.player;
   const { gun } = world;
-  p.gunCd = gun.windup ? gun.interval * MIN_WIND : gun.interval;
+  p.gunCd = gun.windup ? TAP.cd : gun.interval;
   for (const back of gun.tail ? [0, Math.PI] : [0]) {
     for (let i = 0; i < gun.pellets; i++) {
       const fan = (i - (gun.pellets - 1) / 2) * gun.spread;
       addShot(world, p.aim + back + fan + world.rng.range(-gun.spray, gun.spray), gun.speed, gun.r * (0.5 + power / 2), gun.dmg * power, {
-        bounces: gun.bounces, pierce: power < 1 ? 0 : gun.pierce, life: gun.shotLife, push: (gun.selfPush * power) / gun.pellets,
+        bounces: gun.bounces, pierce: power < 1 ? 0 : gun.pierce, life: gun.shotLife, push: (gun.selfPush * push) / gun.pellets,
       });
     }
     world.events.push({
       type: 'shot', x: p.x + Math.cos(p.aim + back) * GUN.muzzle, y: p.y + Math.sin(p.aim + back) * GUN.muzzle, aim: p.aim + back,
-      power: (SHIPS[world.ship].recoil * power) / GUN.recoil,
+      power: (SHIPS[world.ship].recoil * push) / GUN.recoil,
     });
   }
-  applyRecoil(p, p.aim, gun.recoil * power, gun.speedCap);
+  const { shock } = SHIPS[world.ship];
+  if (shock > 0) shockwave(world, shock * wind, 300 * wind);
+  const hand = handling(world);
+  if (gun.brakeGain > 1) {
+    if (applyBrake(p, p.aim, gun.recoil * hand.push, gun.brakeGain, hand.cap)) world.events.push({ type: 'brake', x: p.x, y: p.y });
+  } else applyRecoil(p, p.aim, gun.recoil * push * hand.push, hand.cap);
 }
 
 /** 碎片回擊：從船射出追蹤彈，沒有後座力 */
@@ -327,7 +335,7 @@ function stepShots(world: World, dt: number): void {
     if (s.bounced && !world.over && segmentHitsCircle(s.px, s.py, s.x, s.y, p.x, p.y, p.r + s.r)) {
       // 自己的反彈彈不會傷人，但會再推船一把
       const a = Math.atan2(s.vy, s.vx);
-      applyRecoil(p, a + Math.PI, s.push, world.gun.speedCap);
+      applyRecoil(p, a + Math.PI, s.push * handling(world).push, handling(world).cap);
       world.events.push({ type: 'selfPush', x: s.x, y: s.y, angle: a });
       s.dead = true;
       continue;
@@ -410,8 +418,7 @@ function stepShards(world: World, dt: number): void {
 
 function checkPlayerHit(world: World): void {
   const p = world.player;
-  const { gun } = world;
-  const ramming = Math.hypot(p.vx, p.vy) >= gun.ramSpeed;
+  const ramming = Math.hypot(p.vx, p.vy) >= ramSpeedNow(world);
   for (const e of world.enemies) {
     if (e.hp <= 0 || e.boss?.mode === 'intro') continue;
     // 剛撞過的敵人還沒分開時，不會反過來傷到玩家
