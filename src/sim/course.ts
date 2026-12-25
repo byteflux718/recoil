@@ -48,7 +48,9 @@ function stepScript(world: World, dt: number): void {
   // 頭目不算在「場上剩幾隻」裡
   const alive = world.enemies.length + world.warnings.length - (world.boss ? 1 : 0);
   const first = c.t - c.groupT < 1e-6;
-  if (c.groupT < g.wait && (first || alive > (g.left ?? 0) || c.groupT < 0.4)) return;
+  // 清光敵人的關卡不用乾等；其他目標照時間來，打得快可以喘口氣
+  const early = alive <= (g.left ?? (c.level.goal.kind === 'clear' ? 0 : -1));
+  if (c.groupT < g.wait && (first || !early || c.groupT < 0.4)) return;
   // 重複出場時場上不會越積越多
   if (loop && alive > 7) return;
   for (const [kind, x, y] of g.foes) {
@@ -95,9 +97,9 @@ function stepCargo(world: World, q: Cargo, dt: number): void {
   Object.assign(q, at);
   for (const e of world.enemies) {
     if (e.hp <= 0 || e.boss || !circlesHit(q.x, q.y, q.r, e.x, e.y, e.r)) continue;
-    const d = Math.hypot(e.x - q.x, e.y - q.y) || 1;
-    e.vx = ((e.x - q.x) / d) * 320;
-    e.vy = ((e.y - q.y) / d) * 320;
+    // 敵人撞上貨艙就同歸於盡：每放過一隻最多扣一格，不會被同一隻咬到底
+    e.hp = 0;
+    world.events.push({ type: 'vanish', x: e.x, y: e.y, kind: e.kind });
     hurtCargo(world, q);
   }
   for (const b of world.enemyShots) {
@@ -185,12 +187,17 @@ export function judge(world: World, dt: number): void {
   c.stillT = flying || Math.hypot(p.vx, p.vy) > COURSE.stillSpeed ? 0 : c.stillT + dt;
   if (c.stillT >= COURSE.still || c.dryT >= COURSE.dry) finish(world, false, 'ammo');
 }
+/** 出口開了沒；不是飛到出口的關卡也回傳 false */
+export function exitOpen(world: World): boolean {
+  const c = world.course;
+  return c?.level.goal.kind === 'exit' && c.shards >= (c.level.goal.need ?? 0);
+}
 const WIN: Record<Goal['kind'], WinReason> = { exit: 'exit', clear: 'cleared', survive: 'survived', escort: 'delivered', boss: 'bossDown' };
 
 function reached(world: World, goal: Goal): boolean {
   const c = world.course!;
   switch (goal.kind) {
-    case 'exit': return circlesHit(world.player.x, world.player.y, 0, goal.x, goal.y, COURSE.exitR);
+    case 'exit': return exitOpen(world) && circlesHit(world.player.x, world.player.y, 0, goal.x, goal.y, COURSE.exitR);
     case 'clear': return c.group >= (c.level.script?.length ?? 0) && world.enemies.length + world.warnings.length === 0;
     case 'survive': return c.t >= goal.seconds - STEP / 2;
     case 'escort': return c.cargo!.s >= c.cargo!.length;

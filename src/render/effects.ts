@@ -283,6 +283,46 @@ export class Effects {
           this.grid.push(e.x + e.nx * 30, e.y + e.ny * 30, 130, 0, -e.nx * 240 * k, -e.ny * 240 * k);
         }
         break;
+      case 'portal':
+        this.ring(e.x, e.y, 14, WHITE, 0.25, 4, 40);
+        this.ring(e.toX, e.toY, 52, WHITE, 0.3, 4, 18);
+        // 尾跡不能從一邊連到另一邊
+        if (e.who === 'ship') this.trail = [];
+        break;
+      case 'block': {
+        if (e.who === 'ship') {
+          this.on({ type: 'wall', x: e.x, y: e.y, nx: e.nx, ny: e.ny, speed: e.kind === 'bumper' ? e.speed + 260 : e.speed });
+          if (e.kind === 'bumper') this.ring(e.x, e.y, 46, WHITE, 0.22, 4, 10);
+        } else if (e.who === 'shot') {
+          this.burst(e.x, e.y, e.kind === 'crate' ? '#cf9455' : COLOR.ship, e.kind === 'wall' ? 2 : 4, 190, { life: 0.22, angle: Math.atan2(e.ny, e.nx), spread: 1.1 });
+        }
+        break;
+      }
+      case 'crateBreak':
+        this.boom(e.x, e.y, 'pop', 38, 0.22);
+        this.burst(e.x, e.y, '#cf9455', 16, 420, { life: 0.5 });
+        this.puff(e.x, e.y, 'smoke', 4, 14, 170, 0.4);
+        this.grid.push(e.x, e.y, 150, 260);
+        this.addShake(0.2);
+        break;
+      case 'cargoPush':
+        this.burst(e.x, e.y, WHITE, 4, 200, { life: 0.2 });
+        break;
+      case 'cargoHurt':
+        this.boom(e.x, e.y, 'ash', 40, 0.22);
+        this.puff(e.x, e.y, 'dark', 3, 12, 150, 0.45);
+        this.addShake(0.3);
+        break;
+      case 'exitOpen':
+      case 'goal':
+        this.ring(e.x, e.y, e.type === 'goal' ? 260 : 120, COLOR.pop, 0.5, 7, 30);
+        this.burst(e.x, e.y, COLOR.pop, 26, 460, { life: 0.6 });
+        this.grid.push(e.x, e.y, 320, 420);
+        break;
+      case 'levelUp':
+        this.ring(e.x, e.y, 90, COLOR.shard, 0.4, 6, 20);
+        this.burst(e.x, e.y, COLOR.shard, 18, 380, { life: 0.5 });
+        break;
       case 'shotWall':
         this.burst(e.x, e.y, COLOR.ship, 2, 160, { life: 0.18 });
         break;

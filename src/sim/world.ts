@@ -25,6 +25,9 @@ export interface WorldOptions {
 export const createLevelWorld = (level: Level, ship: ShipId = 'comet', seed = levelSeed(level.id)): World =>
   createWorld(seed, level.w, level.h, false, { ship, level });
 
+/** 關卡放好的碎片不會消失 */
+const GEM_LIFE = 1e9;
+
 export function createWorld(seed: number, w: number, h: number, demo = false, o: WorldOptions = {}): World {
   const ship = o.ship ?? 'comet';
   const { level } = o;
@@ -36,7 +39,8 @@ export function createWorld(seed: number, w: number, h: number, demo = false, o:
       invuln: 0, gunCd: 0, heavyCd: 0, charge: 0, charging: false, wind: 0, heat: 0, hot: false,
       maxHp: SHIP.hp, campT: 0, campX: x, campY: y,
     },
-    enemies: [], shots: [], enemyShots: [], shards: [], warnings: [], zones: [], mines: [], flames: [], flameT: 0,
+    enemies: [], shots: [], enemyShots: [],
+    shards: (level?.gems ?? []).map(([gx, gy]) => ({ x: gx, y: gy, px: gx, py: gy, vx: 0, vy: 0, r: SHARD.r, life: GEM_LIFE, gem: true })), warnings: [], zones: [], mines: [], flames: [], flameT: 0,
     score: 0, kills: 0, combo: 0, comboT: 0, maxCombo: 0,
     spawnT: SPAWN.firstDelay, nextId: 1, events: [],
     wave: 1, phase: 'fight', waveT: waveLength(1), waveNew: true, boss: null, bossesDown: 0,
@@ -182,6 +186,7 @@ function touchTerrain(world: World, t: Terrain): void {
   const { kind } = b.block;
   if (b.speed > 20) world.events.push({ type: 'block', kind, who: 'ship', x: b.x, y: b.y, nx: b.nx, ny: b.ny, speed: b.speed });
   if (kind === 'spikes' && p.invuln <= 0) hurtPlayer(world, b.x, b.y);
+  if (kind === 'bumper') b.block.flash = 0.12;
   if (kind === 'crate' && ramming) hitCrate(world, b.block, world.gun.ramDmg);
 }
 
@@ -364,6 +369,9 @@ function wayTo(world: World, t: Terrain, e: Enemy): { dx: number; dy: number; di
     return { dx, dy, dist: Math.hypot(dx, dy) || 1, clear };
   };
   if (e.boss || sees(t, e.x, e.y, prey.x, prey.y, e.r * 0.85)) return direct(prey, true);
+  // 剛從傳送門出來又想回去：要先離開門口，門才會再打開
+  const g = e.gate === undefined ? null : t.gates[e.gate]!;
+  if (g) return { dx: e.x - g.x, dy: e.y - g.y || 1, dist: Math.hypot(e.x - g.x, e.y - g.y) || 1, clear: false };
   // 路線只算到玩家身邊
   const a = heading(t, t.nav, e.x, e.y);
   if (a === null) return direct(world.player, false);
@@ -486,6 +494,7 @@ function shotTerrain(world: World, t: Terrain, s: Shot, stop: March | null): boo
     // 反彈牆不減威力，也不用反彈彈的次數
     s.bounced = true;
     s.hit = [];
+    block.flash = 0.06;
     reflect(s, nx, ny);
     return true;
   }
@@ -533,6 +542,14 @@ function home(world: World, s: Shot, dt: number): void {
   s.vy = Math.sin(a) * v;
 }
 
+function countShard(world: World): void {
+  const c = world.course;
+  if (!c) return;
+  c.shards++;
+  const { goal } = c.level;
+  if (goal.kind === 'exit' && c.shards === goal.need) world.events.push({ type: 'exitOpen', x: goal.x, y: goal.y });
+}
+
 function stepShards(world: World, dt: number): void {
   const p = world.player;
   world.shards = world.shards.filter((s) => {
@@ -545,7 +562,7 @@ function stepShards(world: World, dt: number): void {
     if (d < p.r + s.r + 6) {
       const score = SHARD.score * multiplier(world.combo);
       world.score += score;
-      if (world.course) world.course.shards++;
+      countShard(world);
       if (p.heavyCd > 0) {
         p.heavyCd = Math.max(0, p.heavyCd - SHARD.cooldownCut);
         if (p.heavyCd === 0) world.events.push({ type: 'heavyReady' });
@@ -566,7 +583,7 @@ function stepShards(world: World, dt: number): void {
     bounce(world, s, 0.6);
     // 被吸過來的碎片會穿牆，不會卡在牆後；沒被吸的照樣被牆擋住
     if (world.terrain && d >= world.gun.magnet) {
-      blow(world.terrain, s, 2, dt);
+      if (!s.gem) blow(world.terrain, s, 2, dt);
       collide(world.terrain, s, 0.6);
     }
     return s.life > 0;

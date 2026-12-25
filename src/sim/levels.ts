@@ -35,8 +35,8 @@ export interface PortalPair {
 }
 
 export type Goal =
-  /** 飛進出口 */
-  | { readonly kind: 'exit'; readonly x: number; readonly y: number }
+  /** 飛進出口。有 need 時要先撿到這麼多碎片，出口才會開 */
+  | { readonly kind: 'exit'; readonly x: number; readonly y: number; readonly need?: number }
   /** 打光腳本裡的每一隻敵人 */
   | { readonly kind: 'clear' }
   /** 撐過幾秒 */
@@ -55,7 +55,7 @@ export type Star =
   /** 撿到幾個碎片 */
   | { readonly kind: 'shards'; readonly min: number };
 
-/** 一組敵人：距離上一組 wait 秒，或場上剩 left 隻以下，就出現 */
+/** 一組敵人：距離上一組 wait 秒，或場上剩 left 隻以下，就出現。left 沒寫時，清光敵人的關卡當作 0，其他關卡只看時間 */
 export interface Group {
   readonly wait: number;
   readonly left?: number;
@@ -71,6 +71,7 @@ export interface Level {
   /** 這個世界裡的第幾關，從 1 開始 */
   readonly no: number;
   readonly name: string;
+  /** 一句話。直向時場地會轉置，所以不能寫上下左右 */
   readonly hint: string;
   /** lesson 教學、action 動作、puzzle 解謎、boss 頭目 */
   readonly kind: 'lesson' | 'action' | 'puzzle' | 'boss';
@@ -97,6 +98,6 @@ export interface Level {
   /** 一開始就放好、不會消失的碎片 */
   readonly gems?: readonly (readonly [x: number, y: number])[];
   readonly script?: readonly Group[];
-  /** 腳本跑完從頭再來；只有 survive、escort、exit 能用 */
+  /** 腳本跑完從頭再來；目標是 clear 的關卡不能用，會打不完 */
   readonly loop?: boolean;
 }

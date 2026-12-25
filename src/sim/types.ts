@@ -71,6 +71,8 @@ export interface EnemyShot extends Body {
 }
 export interface Shard extends Body {
   life: number;
+  /** 關卡一開始就放好的：不會消失，也不會被風吹走 */
+  gem?: boolean;
 }
 export type BossMode = 'intro' | 'rest' | 'ring' | 'inhale' | 'barrage';
 export interface BossState {
@@ -217,6 +219,8 @@ export type GameEvent =
   /** 剩最後幾發、用完了 */
   | { type: 'ammoLow'; left: number }
   | { type: 'ammoOut' }
+  /** 碎片撿夠了，出口打開 */
+  | { type: 'exitOpen'; x: number; y: number }
   /** 目標達成，開始收尾；收尾結束才有 levelEnd */
   | { type: 'goal'; x: number; y: number }
   | { type: 'levelEnd'; result: LevelResult }

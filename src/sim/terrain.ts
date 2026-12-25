@@ -52,12 +52,19 @@ export interface Hit extends Contact {
 }
 /** 離最近的地形多遠。空曠時回傳 null */
 export function nearestBlock(t: Terrain, x: number, y: number): Hit | null {
-  let best: Hit | null = null;
-  for (const block of t.blocks) {
-    const c = probe(block, x, y);
-    if (!best || c.d < best.d) best = { ...c, block };
+  let block: LiveBlock | null = null;
+  let best = Infinity;
+  for (const b of t.blocks) {
+    // 外框就比目前最近的遠，不用細算
+    const far = b.at === 'box' ? Math.max(b.x - x, x - b.x - b.w, b.y - y, y - b.y - b.h)
+      : b.at === 'bar' ? Math.max(Math.min(b.x, b.x1) - x, x - Math.max(b.x, b.x1), Math.min(b.y, b.y1) - y, y - Math.max(b.y, b.y1)) - b.r : -Infinity;
+    if (far >= best) continue;
+    const { d } = probe(b, x, y);
+    if (d >= best) continue;
+    best = d;
+    block = b;
   }
-  return best;
+  return block && { ...probe(block, x, y), block };
 }
 
 export interface March {
@@ -287,7 +294,8 @@ export function heading(t: Terrain, nav: Nav, x: number, y: number): number | nu
 }
 
 export function makeTerrain(level: Level): Terrain | null {
-  if (!level.blocks.length && !level.winds?.length && !level.portals?.length) return null;
+  // 貨艙也算地形：子彈要打得到它
+  if (!level.blocks.length && !level.winds?.length && !level.portals?.length && level.goal.kind !== 'escort') return null;
   const t: Terrain = {
     blocks: level.blocks.map((b) => ({ ...b, life: b.hp ?? TERRAIN.crateHp, flash: 0 })),
     winds: level.winds ?? [],

@@ -46,7 +46,7 @@ export type StarState = 'kept' | 'lost' | 'won';
 
 export interface GoalProgress {
   kind: Level['goal']['kind'];
-  /** 進度條就是 done / total。exit 是 0 或 1；clear 是隻數；survive 是秒；escort 是路程；boss 是扣掉的血 */
+  /** 進度條就是 done / total。exit 是撿到的碎片（出口要先打開的關卡）或 0、1；clear 是隻數；survive 是秒；escort 是路程；boss 是扣掉的血 */
   done: number;
   total: number;
   /** 可以直接顯示的短文字，例如「剩 5 隻」 */
@@ -123,8 +123,9 @@ function goalProgress(world: World, level: Level): GoalProgress {
   const { goal } = level;
   switch (goal.kind) {
     case 'exit': {
-      const done = c.outro > 0 || c.result?.win ? 1 : 0;
-      return { kind: 'exit', done, total: 1, text: '飛到出口' };
+      const { need = 0 } = goal;
+      if (need) return { kind: 'exit', done: Math.min(c.shards, need), total: need, text: c.shards < need ? `碎片 ${c.shards}/${need}` : '出口開了' };
+      return { kind: 'exit', done: c.outro > 0 || c.result?.win ? 1 : 0, total: 1, text: '飛到出口' };
     }
     case 'clear': {
       const total = (level.script ?? []).reduce((n, g) => n + g.foes.length, 0);
@@ -152,7 +153,7 @@ function goalProgress(world: World, level: Level): GoalProgress {
 export function goalText(level: Level): string {
   const { goal } = level;
   switch (goal.kind) {
-    case 'exit': return '飛到出口';
+    case 'exit': return goal.need ? `撿 ${goal.need} 個碎片，再飛到出口` : '飛到出口';
     case 'clear': return '清光敵人';
     case 'survive': return `撐過 ${goal.seconds} 秒`;
     case 'escort': return '把貨艙送到終點';
