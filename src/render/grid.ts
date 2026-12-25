@@ -1,4 +1,4 @@
-/** 背景的彈性網格：開火和爆炸會推動它，讓力道看得見。純裝飾，不影響規則。 */
+/** 太空塵：排在看不見的彈性網格上，開火和爆炸會推動它，讓力道看得見。純裝飾，不影響規則。 */
 export class Grid {
   private cols = 0;
   private rows = 0;
@@ -61,29 +61,33 @@ export class Grid {
     }
   }
 
+  /** 靜止時是很淡的塵點，被推動時拉成短線 */
   draw(ctx: CanvasRenderingContext2D): void {
     const { d, cols, rows, gx, gy } = this;
-    ctx.beginPath();
-    for (let r = 0; r < rows; r++) {
-      for (let c = 0; c < cols; c++) {
-        const i = (r * cols + c) * 4;
-        const x = c * gx + d[i]!;
-        const y = r * gy + d[i + 1]!;
-        if (c === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = '#8fa8c8';
+    for (const moving of [false, true]) {
+      ctx.beginPath();
+      for (let r = 1; r < rows - 1; r++) {
+        for (let c = 1; c < cols - 1; c++) {
+          const i = (r * cols + c) * 4;
+          const vx = d[i + 2]!;
+          const vy = d[i + 3]!;
+          const v = vx * vx + vy * vy;
+          if (v > 500 !== moving) continue;
+          // 每顆固定偏一點，看不出網格
+          const h = Math.imul(i + 11, 0x9e3779b1);
+          const x = (c + ((h & 255) / 255 - 0.5) * 0.9) * gx + d[i]! * 1.3;
+          const y = (r + (((h >> 8) & 255) / 255 - 0.5) * 0.9) * gy + d[i + 1]! * 1.3;
+          const k = moving ? Math.min(0.05, 16 / Math.sqrt(v)) : 0;
+          ctx.moveTo(x, y);
+          ctx.lineTo(x - vx * k + 0.01, y - vy * k);
+        }
       }
+      ctx.globalAlpha = moving ? 0.5 : 0.2;
+      ctx.lineWidth = moving ? 1.5 : 1.7;
+      ctx.stroke();
     }
-    for (let c = 0; c < cols; c++) {
-      for (let r = 0; r < rows; r++) {
-        const i = (r * cols + c) * 4;
-        const x = c * gx + d[i]!;
-        const y = r * gy + d[i + 1]!;
-        if (r === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-      }
-    }
-    ctx.strokeStyle = '#19244a';
-    ctx.lineWidth = 1.2;
-    ctx.stroke();
+    ctx.globalAlpha = 1;
   }
 }

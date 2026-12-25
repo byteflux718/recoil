@@ -1,34 +1,7 @@
 import type { ShipId } from '../sim/ships.ts';
-
-/** 船的外形，船頭朝右、原點在船中心。遊戲畫面、選船畫面和成績圖共用。 */
-interface Hull {
-  /** 槍管：起點、終點、粗細 */
-  barrels: { x0: number; x1: number; y: number; w: number }[];
-  body: string;
-  /** 船身上的細節線 */
-  detail: string;
-}
-export const HULLS: Record<ShipId, Hull> = {
-  comet: {
-    barrels: [{ x0: 4, x1: 19, y: 0, w: 6 }],
-    body: 'M12 0L-8 -15L-13 -6L-7 0L-13 6L-8 15Z', detail: '',
-  },
-  // 圓盤
-  puck: {
-    barrels: [{ x0: 8, x1: 20, y: 0, w: 11 }],
-    body: 'M14 -6V6L6 14H-6L-14 6V-6L-6 -14H6Z', detail: 'M6 0A6 6 0 1 1 -6 0A6 6 0 1 1 6 0',
-  },
-  // 前掠翼加兩個噴口
-  flare: {
-    barrels: [{ x0: 2, x1: 17, y: -7, w: 5 }, { x0: 2, x1: 17, y: 7, w: 5 }],
-    body: 'M6 0L11 -15L-3 -10L-15 -4L-10 0L-15 4L-3 10L11 15Z', detail: 'M-6 0H2',
-  },
-  // 後方厚重、一根長砲
-  hammer: {
-    barrels: [{ x0: 0, x1: 25, y: 0, w: 9 }],
-    body: 'M7 -7V7H-3V16H-15V6L-11 0L-15 -6V-16H-3V-7Z', detail: 'M-9 -11V-7M-9 11V7',
-  },
-};
+import { FxArt } from './fx-art.ts';
+import { SHIP_MODELS, shipStill } from './models.ts';
+import { sheet } from './noise.ts';
 
 const paths = new Map<string, Path2D>();
 export function path(d: string): Path2D {
@@ -37,26 +10,51 @@ export function path(d: string): Path2D {
   return p;
 }
 
-/** 在目前的座標系原點畫一艘船 */
-export function drawHull(ctx: CanvasRenderingContext2D, id: ShipId, fill: string, line: string): void {
-  const h = HULLS[id];
-  ctx.strokeStyle = line;
-  for (const b of h.barrels) {
-    ctx.lineWidth = b.w;
-    ctx.beginPath();
-    ctx.moveTo(b.x0, b.y);
-    ctx.lineTo(b.x1, b.y);
-    ctx.stroke();
-  }
-  ctx.fillStyle = fill;
-  ctx.fill(path(h.body));
-  ctx.lineWidth = 2.5;
-  ctx.stroke(path(h.body));
-  if (h.detail) ctx.stroke(path(h.detail));
+/** 在目前的座標系原點畫一艘完整的船。rot 只決定光從哪邊來，要和外面的旋轉一致；s 是一單位幾像素 */
+export function drawHull(ctx: CanvasRenderingContext2D, id: ShipId, s: number, rot = 0): void {
+  for (const part of shipStill(id, s, rot)) part.blit(ctx, 0);
 }
 
+/** 砲口和反衝噴口正在噴火的樣子，畫在船身下面 */
+export function drawJets(ctx: CanvasRenderingContext2D, id: ShipId, s: number): void {
+  const m = SHIP_MODELS[id];
+  const p = new FxArt(s).stamp(id === 'flare' ? 'torch' : 'jet');
+  const jet = (x: number, y: number, rot: number, k: number) => {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(rot);
+    ctx.scale(k, k);
+    ctx.drawImage(p.c, p.x, p.y, p.w, p.h);
+    ctx.restore();
+  };
+  for (const [x, y] of m.muzzle) jet(x - 4, y, 0, m.muzzle.length > 1 ? 0.4 : 0.55);
+  for (const [x, y, a] of m.vents) jet(x, y, a, 0.32);
+}
+
+const urls = new Map<ShipId, string>();
+const queue: ShipId[] = [];
+const S = 5;
+
+/** 每次只做幾毫秒，標題才能馬上出現；做好了再補進頁面 */
+function work(): void {
+  const until = performance.now() + 7;
+  while (queue.length > 0 && performance.now() < until) {
+    const id = queue[0]!;
+    if (shipStill(id, S).some((part) => part.warm())) continue;
+    const [c, g] = sheet(56 * S, 44 * S);
+    g.setTransform(S, 0, 0, S, 23 * S, 22 * S);
+    drawHull(g, id, S);
+    const url = c.toDataURL();
+    urls.set(id, url);
+    queue.shift();
+    for (const el of document.querySelectorAll(`image[data-hull="${id}"]`)) el.setAttribute('href', url);
+  }
+  if (queue.length > 0) setTimeout(work, 4);
+}
+
+/** 介面用的船圖。外層仍是 svg，大小由樣式決定 */
 export function hullSvg(id: ShipId): string {
-  const h = HULLS[id];
-  const barrels = h.barrels.map((b) => `<path d="M${b.x0} ${b.y}H${b.x1}" stroke-width="${b.w}"/>`).join('');
-  return `<svg class="hull-svg" viewBox="-22 -20 52 40" aria-hidden="true">${barrels}<path class="body" d="${h.body}"/><path d="${h.detail}"/></svg>`;
+  const url = urls.get(id);
+  if (!url && !queue.includes(id) && queue.push(id) === 1) setTimeout(work);
+  return `<svg class="hull-svg" viewBox="-23 -22 56 44" aria-hidden="true"><image data-hull="${id}"${url ? ` href="${url}"` : ''} x="-23" y="-22" width="56" height="44"/></svg>`;
 }
