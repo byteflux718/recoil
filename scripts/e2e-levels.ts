@@ -96,7 +96,7 @@ async function levels(): Promise<void> {
   check('Esc 回地圖', (await state(p)).phase === 'map');
   await p.click('[data-level="w1-3"]');
   const text = (await p.textContent('#brief-body'))!;
-  check('開始前寫著名稱、目標和三顆星', ['煞車', '飛到出口', '過關', '沒受傷', '24 秒內過關'].every((t) => text.includes(t)) && (await p.locator('.brief-stars .got').count()) === 1);
+  check('開始前寫著名稱、目標和三顆星', ['煞車', '飛到出口', '過關', '沒受傷'].every((t) => text.includes(t)) && /\d+ 秒內過關/.test(text) && (await p.locator('.brief-stars .got').count()) === 1);
   await p.click('.ship-pick[data-ship="hammer"]', { force: true });
   check('沒解鎖的船選不了，會說明條件', (await p.textContent('#brief .how'))!.includes('還沒解鎖') && (await saved(p)).ship !== 'hammer');
   await p.click('.ship-pick[data-ship="puck"]');

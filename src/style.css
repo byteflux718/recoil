@@ -416,13 +416,14 @@ body.no-heavy #heavy { display: none !important; }
 .pv-exit { fill: none; stroke: var(--shard); stroke-width: 12; }
 .pv-exit.in { fill: var(--shard); stroke: none; }
 .pv-path { fill: none; stroke: var(--shard); stroke-width: 9; stroke-dasharray: 4 26; stroke-linejoin: round; }
+.pv-gem { fill: var(--shard); stroke: var(--out); stroke-width: 7; paint-order: stroke; }
 .pv-foe { fill: #ff4f93; stroke: var(--out); stroke-width: 9; paint-order: stroke; }
 .pv-foe.boss { fill: #ff62bd; }
 .pv-wind { fill: #38d3ff18; stroke: none; }
 .pv-gust { fill: none; stroke: #7fc4ea; stroke-width: 9; opacity: 0.5; }
 .pv-portal { fill: #6a3ddb; stroke: #d9c8ff; stroke-width: 10; }
 .brief-goal { grid-area: goal; display: flex; flex-direction: column; gap: 6px; }
-.goal { font-size: 22px; font-weight: 900; }
+.goal { font-size: 22px; font-weight: 900; word-break: keep-all; }
 .goal span { margin-right: 10px; padding: 2px 9px 4px; border: 3px solid var(--out); border-radius: 10px; background: var(--button); font-size: 16px; }
 .hint { font-size: 17px; font-weight: 600; line-height: 1.4; word-break: keep-all; }
 .notes { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 16px; font-weight: 800; color: var(--pop); }

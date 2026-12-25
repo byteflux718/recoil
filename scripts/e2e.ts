@@ -56,7 +56,9 @@ else if (part === 'desktop') {
   await p.mouse.up();
   await p.waitForTimeout(80);
   s = await state(p);
-  check('滑鼠選卡並立刻接著打', s.phase === 'playing' && s.picked[0] === want && s.wave === 2, s.picked);
+  // 經驗值升級時卡片會在波次中途出現，不一定進到第二波
+  const grows = await p.evaluate(() => Boolean((window as any).__recoil.world.growth));
+  check('滑鼠選卡並立刻接著打', s.phase === 'playing' && s.picked[0] === want && (grows || s.wave === 2), s.picked);
 
   await p.mouse.down();
   await endWave(p);

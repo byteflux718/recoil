@@ -101,6 +101,7 @@ export function previewSvg(l: Level, ship: ShipId, tall: boolean): string {
   if (g.kind === 'exit') mark = `<circle class="pv-exit" cx="${g.x}" cy="${g.y}" r="44"/><circle class="pv-exit in" cx="${g.x}" cy="${g.y}" r="18"/>`;
   if (g.kind === 'escort') mark = `<path class="pv-path" d="M${g.path.map((q) => q.join(' ')).join('L')}"/><circle class="pv-exit in" cx="${g.path.at(-1)![0]}" cy="${g.path.at(-1)![1]}" r="26"/>`;
   const foes = (l.script ?? []).flatMap((s) => s.foes).map(([, x, y]) => `<circle class="pv-foe" cx="${x}" cy="${y}" r="17"/>`).join('');
+  const gems = (l.gems ?? []).map(([x, y]) => `<path class="pv-gem" d="M${x} ${y - 17}l11 17-11 17-11-17z"/>`).join('');
   const boss = g.kind === 'boss' ? `<circle class="pv-foe boss" cx="${l.w * 0.68}" cy="${l.h / 2}" r="62"/>` : '';
   const air = (l.winds ?? []).map((v) => `<rect class="pv-wind" x="${v.x}" y="${v.y}" width="${v.w}" height="${v.h}"/>${[0.22, 0.5, 0.78].map((k) => {
     // 三道風，箭頭朝風吹的方向
@@ -111,7 +112,7 @@ export function previewSvg(l: Level, ship: ShipId, tall: boolean): string {
   const [sx, sy] = spot(l.start);
   const k = 2.1;
   return `<svg class="preview" viewBox="-14 -14 ${w + 28} ${h + 28}" aria-hidden="true"><rect class="pv-field" x="0" y="0" width="${w}" height="${h}" rx="26"/>
-    <g ${tall ? 'transform="matrix(0 1 1 0 0 0)"' : ''}>${air}${mark}${l.blocks.map((b) => shapeSvg(b, `pv-${b.kind}`)).join('')}${foes}${boss}</g>
+    <g ${tall ? 'transform="matrix(0 1 1 0 0 0)"' : ''}>${air}${mark}${l.blocks.map((b) => shapeSvg(b, `pv-${b.kind}`)).join('')}${gems}${foes}${boss}</g>
     <svg x="${sx! - 33 * k}" y="${sy! - 28 * k}" width="${66 * k}" height="${56 * k}">${hullSvg(ship)}</svg></svg>`;
 }
 

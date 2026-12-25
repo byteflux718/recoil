@@ -608,8 +608,8 @@ function updateLevel(s: LevelStatus): void {
   if (shown.goal !== text) el.waveName.textContent = shown.goal = text;
   const boss = goal.kind === 'boss';
   // 頭目關的條是頭目剩下的血，其他是完成了多少
-  // 到出口沒有「一半」，不放空的條
-  el.waveBar.parentElement!.hidden = goal.kind === 'exit';
+  // 只要飛到出口時沒有「一半」，不放空的條；要先撿碎片的才有進度
+  el.waveBar.parentElement!.hidden = goal.kind === 'exit' && goal.total <= 1;
   el.waveBar.style.transform = `scaleX(${clamp(boss ? 1 - goal.done / goal.total : goal.done / goal.total, 0, 1).toFixed(3)})`;
   if (shown.wave !== Number(boss)) el.wave.classList.toggle('boss', Boolean((shown.wave = Number(boss))));
   const stars = s.stars.join();
