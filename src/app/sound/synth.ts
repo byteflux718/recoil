@@ -22,15 +22,26 @@ function noise(): () => number {
   };
 }
 
-function make(rate: number, seconds: number, freq: number, f: (t: number, i: number) => number, peak = 0.9, loop = false): Tone {
+/** 一個還在算的音色：可以一次算完，也可以一小段一小段算 */
+interface Job {
+  /** 再算這麼多個取樣；算完了回傳成品 */
+  run(count: number): Tone | null;
+}
+function make(rate: number, seconds: number, freq: number, f: (t: number) => number, peak = 0.9, loop = false): Job {
   const n = Math.round(rate * seconds);
   const data = new Float32Array(n);
-  let top = 0;
-  for (let i = 0; i < n; i++) top = Math.max(top, Math.abs((data[i] = f(i / rate, i))));
-  // 頭尾收乾淨，才不會有喀聲
-  const edge = loop ? 0 : Math.min(n >> 2, Math.round(rate * 0.012));
-  for (let i = 0; i < n; i++) data[i] = (data[i]! / top) * peak * (i >= n - edge ? (n - 1 - i) / edge : 1);
-  return { data, rate, freq, loop };
+  let i = 0;
+  return {
+    run(count) {
+      for (const end = Math.min(n, i + count); i < end; i++) data[i] = f(i / rate);
+      if (i < n) return null;
+      const top = data.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+      // 頭尾收乾淨，才不會有喀聲
+      const edge = loop ? 0 : Math.min(n >> 2, Math.round(rate * 0.012));
+      for (let k = 0; k < n; k++) data[k] = (data[k]! / top) * peak * (k >= n - edge ? (n - 1 - k) / edge : 1);
+      return { data, rate, freq, loop };
+    },
+  };
 }
 const RATE = 22050;
 /** 一組泛音：[倍數, 音量, 衰減速度] */
@@ -156,21 +167,27 @@ const MAKERS = {
       return low * (t < 1.2 ? (t / 1.2) ** 2.2 : (1.5 - t) / 0.3);
     });
   },
-} satisfies Record<string, () => Tone>;
+} satisfies Record<string, () => Job>;
 
 export type InstrumentId = keyof typeof MAKERS;
 export const INSTRUMENTS = Object.keys(MAKERS) as InstrumentId[];
 
 const made = new Map<InstrumentId, Tone>();
-export function tone(id: InstrumentId): Tone {
-  let t = made.get(id);
-  if (!t) made.set(id, (t = MAKERS[id]()));
-  return t;
+const jobs = new Map<InstrumentId, Job>();
+function work(id: InstrumentId, count: number): void {
+  let job = jobs.get(id);
+  if (!job) jobs.set(id, (job = MAKERS[id]()));
+  const t = job.run(count);
+  if (t) made.set(id, t);
 }
-/** 先算好一個還沒算的；全部都好了回傳 false。一個大約一到三毫秒，分散在標題畫面的每一格做 */
-export function warmOne(): boolean {
+export function tone(id: InstrumentId): Tone {
+  if (!made.has(id)) work(id, Infinity);
+  return made.get(id)!;
+}
+/** 先算一小段（中階手機約幾毫秒），分散在標題畫面慢慢做；全部都好了回傳 false */
+export function warmSome(): boolean {
   const id = INSTRUMENTS.find((k) => !made.has(k));
   if (!id) return false;
-  tone(id);
+  work(id, 4000);
   return true;
 }

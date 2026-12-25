@@ -2,7 +2,7 @@ import type { GameEvent } from '../../sim/types.ts';
 import type { Settings } from '../settings.ts';
 import { Music } from './music.ts';
 import type { SongId } from './score.ts';
-import { warmOne } from './synth.ts';
+import { warmSome } from './synth.ts';
 
 interface Tone {
   type?: OscillatorType; from: number; to?: number; dur: number; gain: number; delay?: number;
@@ -120,14 +120,13 @@ export class Sound {
     this.muffled = on;
     this.music?.muffle(on);
   }
+  /** 空閒時先算一小段音色，第一次點擊就不會卡一下。還有沒算好的就回傳 true */
+  prepare(): boolean {
+    return this.cfg.music && !this.music && warmSome();
+  }
   /** 每個畫面呼叫一次；tension 是戰況多緊張，0 到 1 */
   tick(tension: number, dt: number): void {
-    // 還沒開聲音時先把音色算好，第一次點擊就不會卡一下
-    if (!this.music) {
-      if (this.cfg.music) warmOne();
-      return;
-    }
-    if (!this.cfg.music) return;
+    if (!this.music || !this.cfg.music) return;
     this.music.setTension(tension, dt);
     this.music.update();
   }

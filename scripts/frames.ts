@@ -12,6 +12,8 @@ for (let i = 0; i < Number(rounds); i++) {
   // 奇數輪倒過來跑，免得固定排在後面的吃虧
   for (const file of i % 2 ? [...files].reverse() : files) {
     const p = await browser.newPage(view);
+    // 沒玩過的人會直接進第 1 關；這裡要停在開始畫面
+    await p.addInitScript(() => localStorage.setItem('recoil.plays', '9'));
     await p.addInitScript(() => {
       let s = 7;
       Math.random = () => (s = (s * 16807) % 2147483647) / 2147483647;

@@ -10,6 +10,8 @@ for (const [name, view] of [
   ['桌面 1440x900 1x', { viewport: { width: 1440, height: 900 } }],
 ] as const) {
   const p = await browser.newPage(view);
+  // 沒玩過的人會直接進第 1 關；這裡要停在開始畫面
+  await p.addInitScript(() => localStorage.setItem('recoil.plays', '9'));
   await p.goto(`file://${resolve(file!)}#debug&seed=7`);
   await p.click('#start');
   await p.waitForTimeout(1500);

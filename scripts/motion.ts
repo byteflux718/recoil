@@ -68,6 +68,8 @@ async function row(c: Clip): Promise<string> {
     performance.now = () => w.now;
     w.tick = () => { w.now += 1000 / 60; const f = w.next; f(w.now); };
   });
+  // 沒玩過的人會直接進第 1 關；這裡要停在開始畫面
+  await p.addInitScript(() => localStorage.setItem('recoil.plays', '9'));
   await p.goto(`file://${resolve('dist/index.html')}#debug&seed=7`);
   const url = await p.evaluate(({ c, cells }) => {
     const win = window as any;

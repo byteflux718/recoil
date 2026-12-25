@@ -9,6 +9,8 @@ for (const file of process.argv.slice(2)) {
     const p = await browser.newPage(view);
     const cdp = await p.context().newCDPSession(p);
     await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+    // 沒玩過的人會直接進第 1 關；這裡要停在開始畫面
+    await p.addInitScript(() => localStorage.setItem('recoil.plays', '9'));
     await p.addInitScript(() => {
       const w = window as any;
       w.sheets = [];
@@ -36,6 +38,8 @@ for (const file of process.argv.slice(2)) {
     await p.waitForTimeout(6000);
     await p.evaluate(() => { const w = (window as any).__recoil.world; w.player.invuln = 99; w.wave = 3; w.waveT = 0; (window as any).jumped = Math.round(performance.now()); });
     await p.waitForTimeout(3500);
+    // 先回收，才不會把已經丟掉的畫布也算進去
+    await cdp.send('HeapProfiler.collectGarbage');
     const rest = await p.evaluate(() => {
       const w = window as any;
       const px = [...w.sheets.map((r: any) => r.deref()), document.getElementById('game')].filter(Boolean).reduce((n: number, c: any) => n + c.width * c.height, 0);

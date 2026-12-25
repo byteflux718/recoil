@@ -755,6 +755,8 @@ function updateCoach(dt: number): void {
 
 // ---------- 主迴圈 ----------
 
+/** 再過幾個畫面算下一段音色；0 是都好了 */
+let toneIn = 2;
 const frames: { gap: number; sim: number; draw: number }[] = [];
 
 function timeScale(): number {
@@ -858,6 +860,8 @@ function frame(now: number): void {
     updateHud();
     updateCoach(dt);
   }
+  // 畫面的素材都好了才輪到音色，開啟速度不受影響
+  if (toneIn > 0 && --toneIn === 0 && (!renderer.settled(world) || sound.prepare())) toneIn = 2;
   frames.push({ gap: gap * 1000, sim: t1 - t0, draw: performance.now() - t1 });
   if (frames.length > 600) frames.shift();
 
