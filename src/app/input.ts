@@ -38,8 +38,13 @@ export class Controls {
     });
     // 成績圖和分享文字要能長按存檔、複製
     window.addEventListener('contextmenu', (e) => {
-      if (!(e.target as Element).closest?.('#s-img, #s-text')) e.preventDefault();
+      if (!(e.target as Element).closest?.('#s-img, #s-text, #set-code')) e.preventDefault();
     });
+  }
+
+  /** 正按著開火或重擊 */
+  get busy(): boolean {
+    return this.fire || this.heavy.size > 0 || this.heavyTap;
   }
 
   private setTouch(v: boolean): void {

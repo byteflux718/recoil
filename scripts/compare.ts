@@ -42,7 +42,7 @@ interface Scene {
   wait?: number;
   clean?: boolean;
   /** 其他畫面：直接操作介面 */
-  ui?: 'title' | 'ships' | 'pick' | 'results' | 'share';
+  ui?: string;
 }
 const mix = (n: number, f: (i: number) => [number, number]) => Array.from({ length: n }, (_, i) => f(i));
 /** 固定的假亂數，新舊兩邊才會一樣 */
@@ -110,6 +110,12 @@ const SCENES: Record<string, Scene> = {
   'ui-pick-portrait': { view: PHONE, ui: 'pick' }, 'ui-pick-desktop': { view: DESK, ui: 'pick' }, 'ui-pick-landscape': { view: LAND, ui: 'pick' },
   'ui-results-portrait': { view: PHONE, ui: 'results' }, 'ui-results-desktop': { view: DESK, ui: 'results' }, 'ui-share-portrait': { view: PHONE, ui: 'share' }, 'ui-share-card': { view: DESK, ui: 'share' },
 };
+for (const [tag, view] of [['portrait', PHONE], ['desktop', DESK], ['landscape', LAND]] as const) {
+  // new- 開頭的是舊版沒有的畫面，只截新版
+  for (const ui of ['daily', 'paused']) SCENES[`ui-${ui}-${tag}`] = { view, ui };
+  for (const ui of ['map', 'brief', 'brief-puzzle', 'brief-boss', 'level', 'level-ammo', 'level-up', 'win', 'fail', 'settings', 'settings-restore']) SCENES[`new-${ui}-${tag}`] = { view, ui };
+}
+SCENES['ui-results-landscape'] = { view: LAND, ui: 'results' };
 
 const browser = await chromium.launch();
 async function take(file: string, s: Scene, name: string): Promise<string> {
@@ -117,6 +123,7 @@ async function take(file: string, s: Scene, name: string): Promise<string> {
   await ctx.addInitScript((v) => localStorage.setItem('recoil.save', v), JSON.stringify(SAVE));
   await ctx.addInitScript(() => localStorage.setItem('recoil.plays', '9'));
   const p = await ctx.newPage();
+  p.setDefaultTimeout(8000);
   p.on('pageerror', (e) => console.log(`${name} 錯誤：${e.message}`));
   await p.goto(`file://${resolve(file)}#debug&seed=7`);
   if (s.ui) await screen(p, s.ui, name);
@@ -134,6 +141,17 @@ async function take(file: string, s: Scene, name: string): Promise<string> {
 
 async function screen(p: Page, ui: string, name: string): Promise<void> {
   if (ui === 'title') return void (await p.waitForTimeout(4200));
+  if (name.startsWith('new-')) return level(p, ui);
+  if (ui === 'daily') {
+    await p.click('#to-daily');
+    return void (await p.waitForTimeout(300));
+  }
+  if (ui === 'paused') {
+    await p.click('#start');
+    await p.waitForTimeout(1500);
+    await p.keyboard.press('Escape');
+    return void (await p.waitForTimeout(300));
+  }
   if (ui === 'ships') {
     await p.click('#to-ships');
     return void (await p.waitForTimeout(300));
@@ -163,6 +181,45 @@ async function screen(p: Page, ui: string, name: string): Promise<void> {
       await p.waitForTimeout(150);
     }
   }
+}
+
+/** 關卡、設定的畫面：先放好幾關的紀錄，再走到那個畫面 */
+async function level(p: Page, ui: string): Promise<void> {
+  await p.evaluate(() => {
+    const d = JSON.parse(localStorage.getItem('recoil.data') ?? '{"version":2,"wave":9,"bosses":3,"games":40,"best":{"2":98760,"3":45000}}');
+    d.levels = { 'w1-1': { stars: [true, true, true], bestTime: 9.4, tries: 3 }, 'w1-2': { stars: [true, false, true], bestTime: 28.1, tries: 2 }, 'w1-3': { stars: [true, false, false], bestTime: 31, tries: 5 }, 'w1-4': { stars: [true, true, false], bestTime: 22, tries: 9 }, 'w1-5': { stars: [false, false, false], bestTime: null, tries: 2 } };
+    localStorage.setItem('recoil.data', JSON.stringify(d));
+  });
+  await p.reload();
+  if (ui.startsWith('settings')) {
+    await p.click('#to-settings');
+    if (ui === 'settings') return void (await p.waitForTimeout(300));
+    const code = await p.evaluate(() => { const g = (window as any).__recoil; return g.backup(); });
+    await p.click('#set-paste');
+    await p.fill('#set-code', code);
+    await p.click('#set-check');
+    await p.locator('#set-restore').scrollIntoViewIfNeeded();
+    return void (await p.waitForTimeout(300));
+  }
+  await p.click('#to-map');
+  await p.waitForTimeout(400);
+  if (ui === 'map') return;
+  const id = ui === 'brief-puzzle' || ui === 'level-ammo' ? 'w1-4' : ui === 'brief-boss' ? 'w1-10' : 'w1-3';
+  if (id === 'w1-10') await p.evaluate(() => (window as any).__recoil.openBrief('w1-10'));
+  else await p.click(`[data-level="${id}"]`);
+  await p.waitForTimeout(300);
+  if (ui.startsWith('brief')) return;
+  await p.click('#b-start');
+  await p.waitForTimeout(ui.startsWith('level') ? 3200 : 600);
+  if (ui === 'level-up') {
+    await p.evaluate(() => (window as any).__recoil.cheat('levelUp'));
+    await p.waitForFunction(() => (window as any).__recoil.phase === 'picking');
+    return void (await p.waitForTimeout(900));
+  }
+  if (ui.startsWith('level')) return;
+  await p.evaluate((u) => (window as any).__recoil.cheat(u), ui);
+  await p.waitForFunction(() => (window as any).__recoil.phase === 'verdict');
+  await p.waitForTimeout(2300);
 }
 
 /** 在頁面裡把遊戲凍住，擺成指定的場面 */
@@ -230,7 +287,7 @@ function stage(s: Scene): void {
 const t0 = Date.now();
 async function run(name: string, s: Scene): Promise<void> {
   const now = await take('dist/index.html', s, `${name}.new`);
-  if (old === '-') return;
+  if (old === '-' || name.startsWith('new-')) return;
   const all: [string, string][] = [];
   for (const [label, file] of old!.split(',').map((x) => x.split('=') as [string, string])) {
     const before = `${name}.${basename(file, '.html')}`;
@@ -249,9 +306,9 @@ async function run(name: string, s: Scene): Promise<void> {
   await page.screenshot({ path: `${OUT}/${name}.png`, fullPage: true });
   await c.close();
 }
-// 兩頁一起截，等待動畫的時間可以重疊
+// 三頁一起截，等待動畫的時間可以重疊
 const queue = Object.entries(SCENES).filter(([name]) => !only.length || only.some((o) => name.startsWith(o)));
-await Promise.all([0, 1].map(async () => {
+await Promise.all([0, 1, 2].map(async () => {
   for (let next = queue.shift(); next; next = queue.shift()) await run(...next);
 }));
 console.log(`完成，${((Date.now() - t0) / 1000).toFixed(0)} 秒`);

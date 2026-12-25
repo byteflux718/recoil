@@ -5,44 +5,10 @@ import { skilledBot } from '../src/sim/bots.ts';
 import { DAILY_ARENA, dayShip, dayText, parseDay } from '../src/sim/daily.ts';
 import { SHIP_IDS } from '../src/sim/ships.ts';
 import type { World } from '../src/sim/types.ts';
-import { check, endWave, finish, open, phaseIs, shot, shotLog, state, watchShots } from './browser.ts';
+import { check, DESKTOP, endWave, finish, LANDSCAPE, look, open, phaseIs, PORTRAIT, saved, shot, shotLog, state, watchShots } from './browser.ts';
 
 const part = process.argv[2]!;
-const PHONE = { hasTouch: true, isMobile: true, deviceScaleFactor: 2 };
-const PORTRAIT = { ...PHONE, viewport: { width: 390, height: 844 } };
-const LANDSCAPE = { ...PHONE, viewport: { width: 844, height: 390 } };
-const DESKTOP = { viewport: { width: 1440, height: 900 } };
-const saved = (p: Page) => p.evaluate(() => JSON.parse(localStorage.getItem('recoil.save') ?? 'null'));
 
-/** 目前畫面上的文字和按鈕：有沒有超出畫面、互相重疊，最小字級多大 */
-const layout = (p: Page) =>
-  p.evaluate(() => {
-    const root = document.getElementById(document.body.dataset.phase!)!;
-    const bad: string[] = [];
-    let min = 99;
-    const boxes: { b: DOMRect; t: string; n: HTMLElement }[] = [];
-    for (const n of root.querySelectorAll<HTMLElement>('*')) {
-      const own = [...n.childNodes].some((c) => c.nodeType === 3 && c.textContent!.trim());
-      const b = n.getBoundingClientRect();
-      if (!own || b.width === 0 || n.closest('svg')) continue;
-      const t = n.textContent!.trim().slice(0, 14);
-      min = Math.min(min, parseFloat(getComputedStyle(n).fontSize));
-      if (b.left < 0 || b.top < 0 || b.right > innerWidth + 0.5 || b.bottom > innerHeight + 0.5) bad.push(`超出 ${t}`);
-      if (n.scrollWidth > n.clientWidth + 2 && getComputedStyle(n).display !== 'inline') bad.push(`切到 ${t}`);
-      for (const o of boxes) {
-        if (Math.min(b.right, o.b.right) - Math.max(b.left, o.b.left) > 2 && Math.min(b.bottom, o.b.bottom) - Math.max(b.top, o.b.top) > 3
-          && !o.n.contains(n)) bad.push(`重疊 ${o.t} / ${t}`);
-      }
-      boxes.push({ b, t, n });
-    }
-    return { min, bad };
-  });
-async function look(p: Page, name: string): Promise<void> {
-  await p.waitForTimeout(350);
-  await shot(p, name);
-  const l = await layout(p);
-  check(`版面 ${name}`, l.bad.length === 0 && l.min >= 14, l);
-}
 /** 快速結束這一局：只剩一格血，等敵人撞上來 */
 async function die(p: Page): Promise<void> {
   await p.evaluate(() => { const w = (window as any).__recoil.world; w.player.hp = 1; w.player.invuln = 0; });
@@ -75,7 +41,7 @@ async function daily(): Promise<void> {
   await die(p);
   let s = await saved(p);
   check('跨過換日，成績算在開始那天', s.days['2026-12-27']?.tries === 1 && !s.days['2026-12-28'] && s.streak === 1 && s.dailies === 1, s);
-  check('每日成績不影響一般模式最高分', (await p.evaluate(() => localStorage.getItem('recoil.best'))) === null);
+  check('每日成績不影響一般模式最高分', (await saved(p)).best[3] === undefined);
   await look(p, 'daily-desktop-results');
   await p.waitForTimeout(400);
   await p.keyboard.press('Space');
@@ -260,7 +226,7 @@ async function feel(): Promise<void> {
   await h.close();
 
   const o = await open(PORTRAIT, 'debug&daily=2026-12-25', withSave({ version: 1, days: { '2026-12-25': { best: 12340, tries: 2 } }, lastDay: 20812, streak: 1, dailies: 2 }), '2026-12-25T08:00:00Z');
-  check('調整前的每日最佳仍看得到，另外標示', (await o.textContent('#d-info'))!.includes('12,340') && (await o.textContent('#d-best')) === '–' && (await o.textContent('#d-streak')) === '1');
+  check('調整前的每日最佳仍看得到，另外標示', (await o.textContent('#d-old'))!.includes('12,340') && (await o.textContent('#d-best')) === '–' && (await o.textContent('#d-streak')) === '1');
   await look(o, 'daily-old-best');
   await o.close();
 }
@@ -363,7 +329,7 @@ async function ships(): Promise<void> {
   check('未解鎖的點了、按鍵都不能選', (await state(p)).phase === 'ships');
   check('看得到解鎖條件', (await p.textContent('#ship-list'))!.includes('到達第 3 波') && (await p.textContent('#ship-list'))!.includes('0 / 3'));
   await p.keyboard.press('Escape');
-  await p.keyboard.press('Space');
+  await p.click('#start');
   await phaseIs(p, 'playing');
   // 走到第 3 波解鎖（讓每一波馬上結束）
   for (let i = 0; i < 2; i++) {
@@ -382,7 +348,7 @@ async function ships(): Promise<void> {
   await p.keyboard.press('2');
   check('鍵盤選船後回主選單', (await state(p)).phase === 'title' && (await saved(p)).ship === 'puck');
   await p.reload();
-  await p.keyboard.press('Enter');
+  await p.click('#start');
   await phaseIs(p, 'playing');
   check('重新載入後記得選過的船', (await p.evaluate(() => (window as any).__recoil.world.ship)) === 'puck');
   await p.close();
@@ -431,7 +397,7 @@ async function ships(): Promise<void> {
     await q.click('#start');
     await phaseIs(q, 'playing');
     await die(q);
-    check('存檔壞掉仍能玩完一局', (await saved(q)).version === 1);
+    check('存檔壞掉仍能玩完一局', (await saved(q)).version === 2 && (await saved(q)).best[2] === 4321);
     await q.close();
   }
 }

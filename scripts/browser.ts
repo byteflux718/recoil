@@ -15,8 +15,10 @@ export const check = (name: string, ok: boolean, info: unknown = '') => {
 
 const browser = await chromium.launch();
 const problems: string[] = [];
-export async function open(opts: BrowserContextOptions, hash = 'debug&seed=7', init?: () => void, now?: string): Promise<Page> {
+/** isNew：從來沒玩過。不給就當成玩過的人，會停在開始畫面 */
+export async function open({ isNew = false, ...opts }: BrowserContextOptions & { isNew?: boolean }, hash = 'debug&seed=7', init?: () => void, now?: string): Promise<Page> {
   const ctx = await browser.newContext({ locale: 'zh-TW', ...opts });
+  if (!isNew) await ctx.addInitScript(() => localStorage.getItem('recoil.plays') ?? localStorage.setItem('recoil.plays', '0'));
   if (init) await ctx.addInitScript(init);
   const page = await ctx.newPage();
   page.on('pageerror', (e) => problems.push(`pageerror ${e.message}`));
@@ -28,6 +30,13 @@ export async function open(opts: BrowserContextOptions, hash = 'debug&seed=7', i
   await page.goto(`${FILE}#${hash}`);
   return page;
 }
+
+export const PHONE = { hasTouch: true, isMobile: true, deviceScaleFactor: 2 };
+export const PORTRAIT = { ...PHONE, viewport: { width: 390, height: 844 } };
+export const LANDSCAPE = { ...PHONE, viewport: { width: 844, height: 390 } };
+export const DESKTOP = { viewport: { width: 1440, height: 900 } };
+/** 現在的存檔 */
+export const saved = (p: Page) => p.evaluate(() => JSON.parse(localStorage.getItem('recoil.data') ?? 'null'));
 
 export const state = (p: Page) =>
   p.evaluate(() => {
@@ -101,6 +110,43 @@ export const cardLayout = (p: Page) =>
     return { ok, min };
   });
 export const shot = (p: Page, name: string) => p.screenshot({ path: `${OUT}/${name}.png` });
+
+/** 目前畫面上的文字和按鈕：有沒有超出畫面、互相重疊，最小字級多大 */
+export const layout = (p: Page) =>
+  p.evaluate(() => {
+    const root = document.getElementById(document.body.dataset.phase!.replace('picking', 'pick'))!;
+    const bad: string[] = [];
+    let min = 99;
+    const boxes: { b: DOMRect; t: string; n: HTMLElement }[] = [];
+    for (const n of root.querySelectorAll<HTMLElement>('*')) {
+      const own = [...n.childNodes].some((c) => c.nodeType === 3 && c.textContent!.trim());
+      const b = n.getBoundingClientRect();
+      if (!own || b.width === 0 || n.closest('svg, .sr, #map-scroll')) continue;
+      const t = n.textContent!.trim().slice(0, 14);
+      min = Math.min(min, parseFloat(getComputedStyle(n).fontSize));
+      if (b.left < 0 || b.top < 0 || b.right > innerWidth + 0.5 || b.bottom > innerHeight + 0.5) bad.push(`超出 ${t}`);
+      if (n.scrollWidth > n.clientWidth + 2 && getComputedStyle(n).display !== 'inline') bad.push(`切到 ${t}`);
+      for (const o of boxes) {
+        if (Math.min(b.right, o.b.right) - Math.max(b.left, o.b.left) > 2 && Math.min(b.bottom, o.b.bottom) - Math.max(b.top, o.b.top) > 3
+          && !o.n.contains(n)) bad.push(`重疊 ${o.t} / ${t}`);
+      }
+      boxes.push({ b, t, n });
+    }
+    // 手指要按得到：每個按鈕至少 44×44
+    if (document.body.classList.contains('touch')) {
+      for (const n of root.querySelectorAll<HTMLElement>('button')) {
+        const b = n.getBoundingClientRect();
+        if (b.width > 0 && Math.min(b.width, b.height) < 43.5) bad.push(`太小 ${n.id || n.textContent!.trim().slice(0, 10)} ${Math.round(b.width)}×${Math.round(b.height)}`);
+      }
+    }
+    return { min, bad };
+  });
+export async function look(p: Page, name: string): Promise<void> {
+  await p.waitForTimeout(350);
+  await shot(p, name);
+  const l = await layout(p);
+  check(`版面 ${name}`, l.bad.length === 0 && l.min >= 14, l);
+}
 
 /** 收尾：檢查整段過程的錯誤和網路請求 */
 export async function finish(): Promise<never> {

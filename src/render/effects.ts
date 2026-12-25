@@ -69,6 +69,8 @@ export class Effects {
   thrust = 0;
   grid = new Grid();
   reduced = false;
+  /** 設定裡的「畫面震動」 */
+  quake = true;
   shake = 0;
   kickX = 0;
   kickY = 0;
@@ -172,7 +174,7 @@ export class Effects {
   }
 
   private addShake(v: number): void {
-    this.shake = Math.min(1, this.shake + v * (this.reduced ? 0.12 : 1));
+    if (this.quake) this.shake = Math.min(1, this.shake + v * (this.reduced ? 0.12 : 1));
   }
 
   private stop(seconds: number, important = false): void {
@@ -409,7 +411,7 @@ export class Effects {
   }
 
   private kick(x: number, y: number): void {
-    if (this.reduced) return;
+    if (this.reduced || !this.quake) return;
     this.kickX += x;
     this.kickY += y;
   }

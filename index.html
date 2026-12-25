@@ -15,6 +15,9 @@
       <div class="score-box">
         <div id="score">0</div>
         <div id="hull"></div>
+        <div id="lv-stars"><span></span><b id="lv-time"></b></div>
+        <div id="ammo"><svg viewBox="0 0 24 24"><path d="M3 8h11q7 0 7 4t-7 4H3z" /></svg><b></b><span>發</span></div>
+        <div id="xp"><b></b><div class="bar"><i></i></div></div>
         <div id="build"></div>
       </div>
       <div id="combo">
@@ -48,10 +51,12 @@
       <div id="stage" aria-hidden="true"></div>
       <footer>
         <div class="menu">
-          <button id="start" class="primary" type="button">開始</button>
-          <div class="menu-row">
+          <button id="to-map" class="primary" type="button"><b>闖關</b><span></span></button>
+          <div class="menu-grid">
+            <button id="start" class="second" type="button">無盡模式</button>
             <button id="to-daily" class="second" type="button">每日挑戰</button>
             <button id="to-ships" class="second" type="button"></button>
+            <button id="to-settings" class="second" type="button">設定</button>
           </div>
         </div>
         <dl class="keys mouse-only">
@@ -66,6 +71,56 @@
       </footer>
     </main>
 
+    <section id="map" class="screen solid" role="dialog" aria-modal="true" aria-labelledby="map-h">
+      <header>
+        <button class="ghost to-title" type="button">‹ 主選單</button>
+        <div class="map-name">
+          <button id="map-prev" class="ghost" type="button" aria-label="上一個世界">‹</button>
+          <h2 id="map-h"></h2>
+          <button id="map-next" class="ghost" type="button" aria-label="下一個世界">›</button>
+        </div>
+        <p id="map-stars"></p>
+      </header>
+      <div id="map-scroll"><div id="map-path"></div></div>
+      <p id="map-note" role="status"></p>
+    </section>
+
+    <section id="brief" class="screen panel solid" role="dialog" aria-modal="true" aria-labelledby="brief-h">
+      <div id="brief-body"></div>
+      <div class="brief-go">
+        <button id="b-start" class="primary" type="button">出發</button>
+        <button id="b-back" class="ghost" type="button">回地圖</button>
+      </div>
+    </section>
+
+    <section id="settings" class="screen panel solid" role="dialog" aria-modal="true" aria-labelledby="settings-h">
+      <h2 id="settings-h">設定</h2>
+      <div class="set-cols">
+        <div id="set-list"></div>
+        <div id="set-backup">
+          <h3>存檔備份</h3>
+          <p class="set-note">進度只存在這個瀏覽器裡。換手機或清除資料前，先把備份碼複製起來。</p>
+          <div class="menu-row">
+            <button id="set-copy" class="second" type="button">複製備份碼</button>
+            <button id="set-paste" class="second" type="button">用備份碼還原</button>
+          </div>
+          <p id="set-status" role="status"></p>
+          <div class="set-paste">
+            <textarea id="set-code" rows="4" aria-label="備份碼" placeholder="RECOIL1-…" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
+            <button id="set-check" class="second" type="button">檢查備份碼</button>
+          </div>
+          <div class="set-confirm">
+            <table id="set-compare"></table>
+            <div class="menu-row">
+              <button id="set-cancel" class="second" type="button">不要還原</button>
+              <button id="set-restore" class="second danger" type="button">確定還原</button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <button id="set-back" class="ghost" type="button">返回</button>
+    </section>
+
     <section id="daily" class="screen panel solid" role="dialog" aria-modal="true" aria-labelledby="daily-h">
       <h2 id="daily-h">每日挑戰</h2>
       <p id="d-date"></p>
@@ -76,6 +131,7 @@
         <div><dt>挑戰次數</dt><dd id="d-tries"></dd></div>
         <div><dt>連續天數</dt><dd id="d-streak"></dd></div>
       </dl>
+      <p id="d-old"></p>
       <p id="d-info"></p>
       <button id="d-start" class="primary" type="button">開始挑戰</button>
       <button id="d-today" class="second" type="button">改玩今天的</button>
@@ -111,16 +167,33 @@
     <section id="paused" class="screen panel" role="dialog" aria-modal="true" aria-labelledby="paused-h">
       <h2 id="paused-h">暫停</h2>
       <button id="resume" class="primary" type="button">繼續</button>
-      <button id="restart" class="ghost" type="button">重新開始</button>
-      <button class="ghost to-title" type="button">回主選單</button>
+      <button id="restart" class="second" type="button">重新開始</button>
+      <button id="p-settings" class="second" type="button">設定</button>
+      <button id="p-leave" class="ghost" type="button">回主選單</button>
       <p class="mouse-only small">Esc 繼續，R 重新開始，M 靜音</p>
+    </section>
+
+    <section id="verdict" class="screen panel" role="dialog" aria-modal="true" aria-labelledby="v-h">
+      <p id="v-level"></p>
+      <h2 id="v-h"></h2>
+      <p id="v-why"></p>
+      <ul id="v-stars"></ul>
+      <p id="v-time"></p>
+      <button id="v-unlock" class="unlock" type="button"></button>
+      <button id="v-main" class="primary" type="button"></button>
+      <div class="menu-row">
+        <button id="v-retry" class="second" type="button">再玩一次</button>
+        <button id="v-map" class="second" type="button">回地圖</button>
+      </div>
+      <p class="mouse-only small" id="v-keys"></p>
     </section>
 
     <section id="results" class="screen panel" role="dialog" aria-modal="true" aria-labelledby="results-h">
       <h2 id="results-h">這局得分</h2>
       <div id="r-score">0</div>
       <p id="r-record"></p>
-      <button id="r-unlock" type="button"></button>
+      <p id="r-old"></p>
+      <button id="r-unlock" class="unlock" type="button"></button>
       <dl class="stats">
         <div><dt id="r-best-label">最高分</dt><dd id="r-best"></dd></div>
         <div><dt>到達</dt><dd id="r-wave"></dd></div>

@@ -51,12 +51,17 @@ export class ShareCard {
   }
 
   private async copy(): Promise<ShareResult> {
-    try {
-      await navigator.clipboard.writeText(this.text);
-      return 'copied';
-    } catch {
-      return copyOldWay(this.text) ? 'copied' : 'copy-failed';
-    }
+    return (await copyText(this.text)) ? 'copied' : 'copy-failed';
+  }
+}
+
+/** 複製文字；成績和備份碼都用它 */
+export async function copyText(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    return copyOldWay(text);
   }
 }
 

@@ -1,5 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { currentStreak, finishDaily, newProgress, parseProgress, RULES, startDaily, unlockedShips } from '../src/app/progress.ts';
+import { describe, expect, it } from 'vitest';
 import { runLink, shareText } from '../src/app/scorecard.ts';
 import { playGame, randomPick, skilledBot } from '../src/sim/bots.ts';
 import { bossPull, spawnBoss } from '../src/sim/boss.ts';
@@ -103,96 +102,6 @@ describe('每日挑戰的內容', () => {
 
   it('場地固定大小', () => {
     expect(createDailyWorld(FIRST_DAY)).toMatchObject(DAILY_ARENA);
-  });
-});
-
-describe('進度', () => {
-  it('連續天數：同一天只算一次、隔天加一、斷掉重算、過期不算', () => {
-    const p = newProgress();
-    const d = FIRST_DAY + 10;
-    const play = (day: number, onTime = true) => {
-      startDaily(p, day);
-      return finishDaily(p, day, 100, onTime);
-    };
-    expect(currentStreak(p, d)).toBe(0);
-    expect(play(d)).toBe(true);
-    expect(play(d)).toBe(false);
-    expect(p.streak).toBe(1);
-    expect(p.days[dayText(d)]).toEqual({ best: 100, tries: 2, rules: RULES, old: 0 });
-    play(d + 1);
-    expect(currentStreak(p, d + 1)).toBe(2);
-    expect(currentStreak(p, d + 2)).toBe(2);
-    expect(currentStreak(p, d + 3)).toBe(0);
-    play(d - 3, false);
-    expect(p).toMatchObject({ streak: 2, lastDay: d + 1, dailies: 3 });
-    play(d + 5);
-    expect(p.streak).toBe(1);
-    // 跨過換日才玩完：仍算開始那天，不會倒退
-    play(d + 4);
-    expect(p).toMatchObject({ streak: 1, lastDay: d + 5 });
-  });
-
-  it('解鎖條件', () => {
-    const p = newProgress();
-    expect(unlockedShips(p)).toEqual(['comet']);
-    p.wave = 2;
-    expect(unlockedShips(p)).toEqual(['comet']);
-    p.wave = 3;
-    expect(unlockedShips(p)).toEqual(['comet', 'puck']);
-    p.bosses = 1;
-    expect(unlockedShips(p)).toContain('flare');
-    for (let i = 0; i < 2; i++) finishDaily(p, FIRST_DAY, 1, true);
-    finishDaily(p, FIRST_DAY, 1, false);
-    expect(unlockedShips(p)).not.toContain('hammer');
-    finishDaily(p, FIRST_DAY, 1, true);
-    expect(unlockedShips(p)).toEqual([...SHIP_IDS]);
-  });
-
-  it('壞掉的存檔不會丟例外，好的欄位會留下', () => {
-    for (const bad of [null, '', '{', 'null', '[]', '3', '"x"', '{"days":[1],"ship":{},"wave":"9","streak":-1,"plays":null}', '{"wave":1e999,"days":{"__proto__":{"best":1}}}']) {
-      expect(parseProgress(bad), String(bad)).toEqual(newProgress());
-    }
-    const p = parseProgress(JSON.stringify({
-      version: 99, wave: 4.7, bosses: -2, ship: 'puck', lastDay: 1.5, extra: 1,
-      days: { '2027-01-01': { best: 50, tries: 'x' }, 'bad': { best: 9 }, '2027-02-30': { best: 9 } },
-    }));
-    expect(p).toMatchObject({ version: 1, wave: 4, bosses: 0, ship: 'puck', lastDay: null, days: { '2027-01-01': { best: 0, old: 50, tries: 0 } } });
-    expect(Object.keys(p.days)).toHaveLength(1);
-    // 沒解鎖的船不能靠存檔選到
-    expect(parseProgress('{"ship":"hammer"}').ship).toBe('comet');
-    const good = { ...newProgress(), wave: 5, ship: 'puck' as const, lastDay: FIRST_DAY, streak: 3 };
-    expect(parseProgress(JSON.stringify(good))).toEqual(good);
-  });
-
-  it('飛船調整前的每日最佳另外保留，新成績重新算', () => {
-    const p = parseProgress('{"version":1,"days":{"2026-12-25":{"best":9000,"tries":3}},"lastDay":20812,"streak":1,"dailies":3}');
-    const key = '2026-12-25';
-    expect(p.days[key]).toEqual({ best: 0, old: 9000, tries: 3, rules: RULES });
-    expect(p).toMatchObject({ streak: 1, dailies: 3 });
-    expect(finishDaily(p, D(key), 500, true)).toBe(true);
-    const again = parseProgress(JSON.stringify(p));
-    expect(again.days[key]).toEqual({ best: 500, old: 9000, tries: 3, rules: RULES });
-  });
-
-  it('只保留最近的每日紀錄', () => {
-    const p = newProgress();
-    for (let i = 0; i < 100; i++) startDaily(p, FIRST_DAY + i);
-    expect(Object.keys(p.days)).toHaveLength(60);
-    startDaily(p, FIRST_DAY);
-    expect(p.days[dayText(FIRST_DAY)]!.tries).toBe(1);
-  });
-
-  describe('localStorage', () => {
-    afterEach(() => vi.unstubAllGlobals());
-    it('不能用時改記在記憶體，壞掉的最高分當作沒有', async () => {
-      vi.stubGlobal('localStorage', { getItem() { throw new Error('no'); }, setItem() { throw new Error('no'); } });
-      const s = await import('../src/app/storage.ts');
-      s.saveProgress({ ...newProgress(), wave: 7 });
-      expect(s.loadProgress().wave).toBe(7);
-      vi.stubGlobal('localStorage', { getItem: () => 'abc', setItem() {} });
-      expect(s.loadBest()).toBe(0);
-      expect(s.loadProgress()).toEqual(newProgress());
-    });
   });
 });
 

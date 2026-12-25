@@ -1,9 +1,10 @@
 // 用真的瀏覽器玩打包後的單一檔案（用真實滑鼠和觸控輸入，狀態從 #debug 讀）。
-// 用法：npm run e2e -- <desktop|mobile|boss|perf|daily|share|ships|full|hints|feel>，截圖存到 artifacts/。
-import { cardLayout, check, endWave, finish, open, phaseIs, shot, shotLog, state, unwatchShots, watchShots } from './browser.ts';
+// 用法：npm run e2e -- <desktop|mobile|boss|perf|daily|share|ships|full|hints|feel|first|levels|levels-look|settings|backup>，截圖存到 artifacts/。
+import { cardLayout, check, endWave, finish, open, phaseIs, saved, shot, shotLog, state, unwatchShots, watchShots } from './browser.ts';
 
 const part = process.argv[2] ?? 'desktop';
 if (['daily', 'share', 'ships', 'full', 'hints', 'feel'].includes(part)) await import('./e2e-v3.ts');
+else if (['first', 'levels', 'levels-look', 'settings', 'backup'].includes(part)) await import('./e2e-levels.ts');
 else if (part === 'desktop') {
   const p = await open({ viewport: { width: 1440, height: 900 } });
   await p.waitForTimeout(1500);
@@ -100,7 +101,7 @@ else if (part === 'desktop') {
   await p.waitForTimeout(500);
   await shot(p, 'desktop-results');
   s = await state(p);
-  const best = await p.evaluate(() => Number(localStorage.getItem('recoil.best')));
+  const best = (await saved(p)).best[3];
   check('會死亡並結算，最高分有存', s.hp === 0 && best === s.score, { t: s.t, best });
 
   await p.keyboard.press('r');
@@ -259,6 +260,11 @@ else if (part === 'desktop') {
   const b = await open({ viewport: { width: 1280, height: 720 } }, 'debug', () => {
     Object.defineProperty(window, 'localStorage', { get() { throw new Error('blocked'); } });
   });
+  // 不能存檔就分不出是不是第一次來，會直接進第 1 關
+  check('localStorage 不能用時直接進第 1 關', (await state(b)).phase === 'playing');
+  await b.keyboard.press('Escape');
+  await b.click('#p-leave');
+  await b.click('#map .to-title');
   await b.click('#start');
   await phaseIs(b, 'results', 60000);
   await b.waitForTimeout(500);
@@ -281,7 +287,7 @@ else if (part === 'desktop') {
   // 音量：把最吵的情況離線算出來
   const a = await open({ viewport: { width: 1280, height: 720 } });
   const peaks = await a.evaluate(async () => {
-    const { Sound } = (window as any).__recoil;
+    const { Sound, settings } = (window as any).__recoil;
     const at = { x: 0, y: 0, aim: 0, angle: 0, power: 1, radius: 1, nx: 1, ny: 0, speed: 600, hp: 1 };
     const kill = { ...at, type: 'kill', kind: 'splitter', combo: 12, mult: 4, score: 1, heavy: true };
     const sets: Record<string, object[]> = {
@@ -294,7 +300,7 @@ else if (part === 'desktop') {
     for (let i = 0; i < 24; i++) all.push(['全部同時', sets.全部同時!]);
     for (const [name, ev] of all) {
       const ctx = new OfflineAudioContext(1, 44100 * 2, 44100);
-      const s = new Sound(false);
+      const s = new Sound({ ...settings, music: false, sfx: true, sfxVolume: 1 });
       s.attach(ctx);
       // 讓壓縮器先穩定下來再發聲，和實際遊玩一致
       void ctx.suspend(0.5).then(() => { s.consume(ev); return ctx.resume(); });
