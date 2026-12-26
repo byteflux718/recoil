@@ -132,7 +132,7 @@ export function briefHtml(p: Progress, l: Level, tall: boolean): string {
   }).join('');
   return `<div class="brief-head"><p class="kicker">第 ${l.no} 關・${KIND[l.kind]}</p><h2 id="brief-h">${l.name}</h2></div>
     <div class="brief-map">${previewSvg(l, ship, tall)}</div>
-    <div class="brief-goal"><p class="goal"><span>目標</span>${phrase(goalText(l))}</p><p class="hint">${phrase(l.hint)}</p>${notes.length ? `<p class="notes">${notes.map((n) => `<span>${n}</span>`).join('')}</p>` : ''}</div>
+    <div class="brief-goal"><p class="goal"><span>目標</span><b>${phrase(goalText(l))}</b></p><p class="hint">${phrase(l.hint)}</p>${notes.length ? `<p class="notes">${notes.map((n) => `<span>${n}</span>`).join('')}</p>` : ''}</div>
     <ul class="brief-stars" aria-label="三顆星的條件">${stars}</ul>
     <div class="brief-ships"><div class="ship-picks" role="group" aria-label="選船">${ships}</div><p class="how">${phrase(SHIP_TEXT[ship].how)}</p></div>`;
 }

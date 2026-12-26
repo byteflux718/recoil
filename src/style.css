@@ -435,8 +435,9 @@ body.no-heavy #heavy { display: none !important; }
 .pv-gust { fill: none; stroke: #7fc4ea; stroke-width: 9; opacity: 0.5; }
 .pv-portal { fill: #6a3ddb; stroke: #d9c8ff; stroke-width: 10; }
 .brief-goal { grid-area: goal; display: flex; flex-direction: column; gap: 6px; }
-.goal { font-size: 22px; font-weight: 900; }
-.goal span { margin-right: 10px; padding: 2px 9px 4px; border: 3px solid var(--out); border-radius: 10px; background: var(--button); font-size: 16px; }
+.goal { display: flex; align-items: baseline; font-size: 22px; font-weight: 900; }
+.goal b { flex: 0 1 auto; min-width: 0; font-weight: inherit; }
+.goal span { flex: none; margin-right: 10px; padding: 2px 9px 4px; border: 3px solid var(--out); border-radius: 10px; background: var(--button); font-size: 16px; }
 .hint { font-size: 17px; font-weight: 600; line-height: 1.4; }
 .notes { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 16px; font-weight: 800; color: var(--pop); }
 .brief-stars { grid-area: stars; display: flex; flex-direction: column; gap: 7px; list-style: none; padding: 11px 16px 15px; border: 4px solid var(--out); border-radius: 18px; background: var(--panel); box-shadow: inset 0 -6px 0 var(--low); font-size: 17px; font-weight: 700; }
@@ -725,6 +726,8 @@ input[type='range'].off { opacity: 0.45; }
   #ships { gap: 4px; padding-block: 6px 2px; padding-right: calc(var(--safe-r) + 68px); }
   #ships h2 { font-size: 22px; line-height: 1.3; }
   .ship-text { gap: 3px; }
+  #brief { padding-block: 6px 4px; gap: 6px; }
+  .preview { max-height: 146px; }
   .ship-card .hull-svg { width: 84px; height: 66px; }
 }
 /* 又窄又矮的手機橫向 */
