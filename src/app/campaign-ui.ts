@@ -6,6 +6,7 @@ import {
 } from './campaign-data.ts';
 import { SHIP_TEXT } from './hangar.ts';
 import { unlocked, type Progress } from './progress.ts';
+import { phrase } from './text.ts';
 
 /** 關卡地圖、開始前、結算的內容。都是把資料變成 HTML，切換和按鍵在 main.ts。 */
 
@@ -131,9 +132,9 @@ export function briefHtml(p: Progress, l: Level, tall: boolean): string {
   }).join('');
   return `<div class="brief-head"><p class="kicker">第 ${l.no} 關・${KIND[l.kind]}</p><h2 id="brief-h">${l.name}</h2></div>
     <div class="brief-map">${previewSvg(l, ship, tall)}</div>
-    <div class="brief-goal"><p class="goal"><span>目標</span>${goalText(l)}</p><p class="hint">${l.hint}</p>${notes.length ? `<p class="notes">${notes.map((n) => `<span>${n}</span>`).join('')}</p>` : ''}</div>
+    <div class="brief-goal"><p class="goal"><span>目標</span>${phrase(goalText(l))}</p><p class="hint">${phrase(l.hint)}</p>${notes.length ? `<p class="notes">${notes.map((n) => `<span>${n}</span>`).join('')}</p>` : ''}</div>
     <ul class="brief-stars" aria-label="三顆星的條件">${stars}</ul>
-    <div class="brief-ships"><div class="ship-picks" role="group" aria-label="選船">${ships}</div><p class="how">${SHIP_TEXT[ship].how}</p></div>`;
+    <div class="brief-ships"><div class="ship-picks" role="group" aria-label="選船">${ships}</div><p class="how">${phrase(SHIP_TEXT[ship].how)}</p></div>`;
 }
 
 // ---------- 遊戲中 ----------
@@ -145,5 +146,5 @@ export const hudStars = (s: LevelStatus): string => s.stars.map((k) => starSvg(k
 
 export function verdictStars(l: Level, r: LevelResult, fresh: readonly boolean[], had: readonly boolean[] | undefined): string {
   return l.stars.map((s, i) => `<li class="${r.stars[i] ? 'win' : had?.[i] ? 'had' : 'miss'}" data-i="${i}">
-      <span class="big">${starSvg()}${starSvg('on')}</span><span class="why">${starText(s, r.ship)}</span>${fresh[i] ? '<em>新拿到</em>' : !r.stars[i] && had?.[i] ? '<em>之前拿過</em>' : ''}</li>`).join('');
+      <span class="big">${starSvg()}${starSvg('on')}</span><span class="why">${phrase(starText(s, r.ship))}</span>${fresh[i] ? '<em>新拿到</em>' : !r.stars[i] && had?.[i] ? '<em>之前拿過</em>' : ''}</li>`).join('');
 }

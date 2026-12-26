@@ -650,12 +650,12 @@ export class Backdrop {
   }
 }
 
-/** 成績圖用的一張方形背景 */
-export function postcard(size: number, id: SceneId): HTMLCanvasElement {
-  const [c, g] = sheet(size, size);
-  const k = size / 640;
+/** 成績圖用的一張背景 */
+export function postcard(w: number, id: SceneId, h = w): HTMLCanvasElement {
+  const [c, g] = sheet(w, h);
+  const k = w / 640;
   g.scale(k, k);
-  const b = compile(id, 640, 640);
+  const b = compile(id, 640, h / k);
   paint(g, b);
   (SCENES[id] as Scene).live?.(g, b, 0);
   return c;

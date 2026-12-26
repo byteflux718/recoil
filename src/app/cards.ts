@@ -1,6 +1,7 @@
 import { iconSvg } from '../render/icons.ts';
 import type { ShipId } from '../sim/ships.ts';
 import { MAX_LEVEL, isUpgrade, type CardId, type UpgradeId, type Upgrades } from '../sim/upgrades.ts';
+import { phrase } from './text.ts';
 
 interface CardText {
   name: string;
@@ -39,7 +40,7 @@ export function cardsHtml(offer: CardId[], have: Upgrades, ship: ShipId): string
       const level = isUpgrade(id) && have[id] > 0 ? `<em>第 ${have[id] + 1} 級</em>` : '';
       return `<button type="button" class="card" data-i="${i}">
         <span class="card-icon">${icon(id)}</span>
-        <span class="card-text"><b>${c.name}${level}</b><span class="gain">${c.gain}</span><span class="cost">${c.cost}</span></span>
+        <span class="card-text"><b>${c.name}${level}</b><span class="gain">${phrase(c.gain)}</span><span class="cost">${phrase(c.cost)}</span></span>
         <kbd class="mouse-only">${i + 1}</kbd></button>`;
     })
     .join('');

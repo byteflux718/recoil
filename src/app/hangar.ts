@@ -1,6 +1,7 @@
 import { hullSvg } from '../render/hulls.ts';
 import { SHIP_IDS, type ShipId } from '../sim/ships.ts';
 import { UNLOCK, unlocked, type Progress } from './progress.ts';
+import { phrase } from './text.ts';
 
 /** 每艘船的名字、操作方式和開局提示 */
 export const SHIP_TEXT: Record<ShipId, { name: string; how: string; hint: string }> = {
@@ -21,7 +22,7 @@ export function shipsHtml(p: Progress): string {
       ? `<span class="lock">${u.text}<i>${have} / ${u.need}</i></span>`
       : `<span class="state">${id === p.ship ? '使用中' : '換這艘'}</span>`;
     return `<button type="button" class="ship-card${open ? '' : ' locked'}" data-ship="${id}" aria-pressed="${id === p.ship}" aria-disabled="${!open}">
-      ${hullSvg(id)}<span class="ship-text"><b>${t.name}</b><span class="how">${t.how}</span>${status}</span>
+      ${hullSvg(id)}<span class="ship-text"><b>${t.name}</b><span class="how">${phrase(t.how)}</span>${status}</span>
       <kbd class="mouse-only">${i + 1}</kbd></button>`;
   }).join('');
 }

@@ -5,6 +5,7 @@ import { Haptics } from './haptics.ts';
 import { bestBefore, bestNow, unlockedShips, type Progress } from './progress.ts';
 import type { Settings } from './settings.ts';
 import { copyText } from './share.ts';
+import { phrase } from './text.ts';
 
 const fmt = new Intl.NumberFormat('zh-TW');
 
@@ -151,7 +152,7 @@ export class SettingsScreen {
     this.found = r.progress;
     const now = progressLines(this.host.progress());
     this.$('set-compare').innerHTML = `<tr><td></td><th scope="col">現在</th><th scope="col">備份</th></tr>${progressLines(r.progress)
-      .map(([k, v], i) => `<tr><th scope="row">${k}</th><td>${now[i]![1]}</td><td>${v}</td></tr>`).join('')}`;
+      .map(([k, v], i) => `<tr><th scope="row">${k}</th><td>${phrase(now[i]![1])}</td><td>${phrase(v)}</td></tr>`).join('')}`;
     this.root.classList.add('confirming');
     this.say('備份碼沒問題。還原會蓋掉現在的進度，不能復原，確定嗎？');
     this.$('set-cancel').focus();
