@@ -111,6 +111,19 @@ export const played = (p: Page, seconds: number) =>
     const step = (): unknown => ((window as any).__recoil.world.t - from >= s || performance.now() > end ? done() : requestAnimationFrame(step));
     step();
   }), seconds);
+/** 等畫面切換後不收按鍵的那一下過去。和主迴圈一樣一格最多算 0.1 秒 */
+export const keysReady = (p: Page) =>
+  p.evaluate(() => new Promise<void>((done) => {
+    let sum = 0;
+    let last = performance.now();
+    const step = (now: number): void => {
+      sum += Math.min(0.1, Math.max(0, (now - last) / 1000));
+      last = now;
+      if (sum >= 0.45) done();
+      else requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  }));
 export const phaseIs = (p: Page, phase: string, timeout = 60000) =>
   p.waitForFunction((x) => (window as any).__recoil.phase === x, phase, { timeout });
 /** 這一波馬上結束，不用等；清場時補一次升級，下一波開始前就會出卡 */

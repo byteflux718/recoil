@@ -5,7 +5,7 @@ import { skilledBot } from '../src/sim/bots.ts';
 import { DAILY_ARENA, dayShip, dayText, parseDay } from '../src/sim/daily.ts';
 import { SHIP_IDS } from '../src/sim/ships.ts';
 import type { World } from '../src/sim/types.ts';
-import { check, DESKTOP, endWave, fingers, finish, LANDSCAPE, look, open, phaseIs, PORTRAIT, saved, shot, shotLog, state, watchShots } from './browser.ts';
+import { check, DESKTOP, endWave, fingers, finish, keysReady, LANDSCAPE, look, open, phaseIs, PORTRAIT, saved, shot, shotLog, state, watchShots } from './browser.ts';
 
 const part = process.argv[2]!;
 
@@ -43,10 +43,10 @@ async function daily(): Promise<void> {
   check('跨過換日，成績算在開始那天', s.days['2026-12-27']?.tries === 1 && !s.days['2026-12-28'] && s.streak === 1 && s.dailies === 1, s);
   check('每日成績不影響無盡模式最高分', (await saved(p)).best[3] === undefined);
   await look(p, 'daily-desktop-results');
-  await p.waitForTimeout(400);
+  await keysReady(p);
   await p.keyboard.press('Space');
   check('換日後再來一局會先提示新的一天', (await state(p)).phase === 'daily' && (await p.textContent('#d-date')) === '2026-12-28');
-  await p.waitForTimeout(400);
+  await keysReady(p);
   await p.keyboard.press('Space');
   await phaseIs(p, 'playing');
   await die(p);

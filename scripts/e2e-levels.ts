@@ -1,6 +1,6 @@
 // 關卡、第一次開啟、設定和備份的瀏覽器檢查。由 e2e.ts 載入。只檢查介面，不檢查關卡難度。
 import type { Page } from 'playwright';
-import { check, DESKTOP, ENGINE, fingers, finish, LANDSCAPE, look, open, phaseIs, PORTRAIT, reloadWith, saved, shot, state } from './browser.ts';
+import { check, DESKTOP, fingers, finish, keysReady, LANDSCAPE, look, open, phaseIs, played, PORTRAIT, reloadWith, saved, shot, state } from './browser.ts';
 
 const part = process.argv[2]!;
 const VIEWS = { desktop: DESKTOP, portrait: PORTRAIT, landscape: LANDSCAPE };
@@ -132,15 +132,15 @@ async function levels(): Promise<void> {
   await p.keyboard.press('Enter');
   await phaseIs(p, 'playing');
 
-  // 限量子彈
-  await p.waitForTimeout(200);
+  // 限量子彈。資訊列下一格才更新
+  await played(p, 0.1);
   const total = (await status(p)).ammo.left;
   check('看得到剩幾發', (await p.textContent('#ammo'))!.includes(String(total)) && (await p.isHidden('#xp')));
   await p.mouse.move(1200, 200);
   await p.mouse.down();
   await p.waitForFunction((n) => (window as G).__recoil.status.ammo.left < n - 1, total);
   await p.mouse.up();
-  await p.waitForTimeout(100);
+  await played(p, 0.1);
   check('子彈用掉會跟著減少', (await p.textContent('#ammo b')) === String((await status(p)).ammo.left));
 
   // 失敗後一鍵重來
@@ -151,12 +151,11 @@ async function levels(): Promise<void> {
       check('失敗畫面有原因和提示', (await p.textContent('#v-h')) === '沒過關' && (await p.textContent('#v-why'))!.length > 3 && (await p.textContent('#v-main')) === '再試一次');
       await p.keyboard.press('r');
     } else if (how === '空白鍵') {
-      // 剛出來的一下子不收按鍵；畫面慢的引擎要等久一點
-      await p.waitForTimeout(ENGINE === 'webkit' ? 1500 : 400);
+      await keysReady(p);
       await p.keyboard.press('Space');
     } else await p.click('#v-main');
     s = await state(p);
-    check(`失敗後${how}馬上重來`, s.phase === 'playing' && s.t < 0.3 && s.hp > 1 && (await status(p)).shots === 0);
+    check(`失敗後${how}馬上重來`, s.phase === 'playing' && s.t < 0.3 && s.hp > 1 && (await status(p))?.shots === 0, { 畫面: s.phase, 秒: s.t, 血量: s.hp });
   }
   check('失敗不會動到星星', (await saved(p)).levels['w1-4'].stars.join() === 'true,true,false');
   await p.keyboard.press('Escape');

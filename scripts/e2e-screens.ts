@@ -130,6 +130,8 @@ async function view([tag, width, height]: [string, number, number]): Promise<voi
     await p.waitForTimeout(70);
     // 慢的機器也要等到真的畫過兩格
     await p.evaluate(() => new Promise((f) => requestAnimationFrame(() => requestAnimationFrame(f))));
+    // 開場標題會先放大再縮回來，等播完才量
+    await p.waitForFunction(() => document.getElementById('banner')!.getAnimations({ subtree: true }).length === 0, null, { timeout: 5000 });
     const r = await audit(p);
     looked++;
     words += r.texts;
