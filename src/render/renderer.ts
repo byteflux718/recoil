@@ -101,12 +101,19 @@ export class Renderer {
   }
 
   /** 依視窗大小決定場地。小螢幕看到的場地較小，物件才不會縮到看不清楚。 */
-  resize(cssW: number, cssH: number, deviceRatio: number, inset: Insets): void {
+  resize(cssW: number, cssH: number, deviceRatio: number, inset: Insets, place: { x: number; y: number; scale: number; flip: boolean } | null = null): void {
     this.cssW = cssW;
     this.cssH = cssH;
     this.dpr = Math.max(1, Math.min(deviceRatio, this.maxDpr));
     this.canvas.width = Math.round(cssW * this.dpr);
     this.canvas.height = Math.round(cssH * this.dpr);
+    if (this.arena && place) {
+      // 關卡的位置由 app/level-layout.ts 算好
+      ({ x: this.offX, y: this.offY, scale: this.scale, flip: this.flip } = place);
+      ({ w: this.worldW, h: this.worldH } = this.arena);
+      this.bake();
+      return;
+    }
     const w = Math.max(80, cssW - inset.left - inset.right - MARGIN * 2);
     const h = Math.max(80, cssH - inset.top - inset.bottom - MARGIN * 2);
     if (this.arena) {
@@ -194,6 +201,11 @@ export class Renderer {
 
     this.toField(ox, oy);
     ctx.lineJoin = ctx.lineCap = 'round';
+    // 場地外看得到背景，所以場上的東西不能畫出邊界
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, 0, world.w, world.h);
+    ctx.clip();
     fx.grid.draw(ctx, '#a99fe0');
     this.terrain.draw(ctx, world, this.flip, fx.reduced ? 0 : o.time);
     this.drawTrail(fx, world.ship === 'puck');
@@ -214,6 +226,7 @@ export class Renderer {
     if (fx.fall && fx.fall.t < FALL) this.upright(fx.fall.x, fx.fall.y, () => drawBossFall(ctx, fx.fall!.t, fx.reduced));
     this.drawDebris(fx);
     this.drawParticles(fx);
+    ctx.restore();
     this.drawWalls(world, fx, o);
     if (fx.shipVisible && !world.demo && !world.over) this.drawForecast(world);
     if (fx.shipVisible) this.drawPlayer(world, fx, o);
@@ -235,25 +248,20 @@ export class Renderer {
     for (let i = 0; i < (world.demo ? 4 : 2) && this.art.warm([...shipSet(world.ship), ...COMMON]); i++);
   }
 
-  /** 場地邊界：外面塗黑，裡面一圈黃線就是真正會撞到的位置。受擊閃白、只剩一格變紅 */
+  /** 場地邊界：同一張背景延伸到場地外面但壓暗，一圈黃線就是真正會撞到的位置。受擊閃白、只剩一格變紅 */
   private drawWalls(world: World, fx: Effects, o: FrameOptions): void {
     const { ctx } = this;
     const { w, h } = world;
     const last = world.player.hp === 1 && !world.demo && !world.over;
     ctx.fillStyle = OUT;
+    ctx.globalAlpha = 0.5;
     for (const [x, y, a, b] of [[-900, -900, w + 1800, 900], [-900, h, w + 1800, 900], [-900, 0, 900, h], [w, 0, 900, h]] as const) ctx.fillRect(x, y, a, b);
-    // 直邊用方塊、四個角才畫弧線：一整圈圓角框的路徑和畫面一樣大，每格都畫太貴
-    const R = 12;
+    ctx.globalAlpha = 1;
+    // 直邊用方塊、四個角才畫弧線：一整圈圓角框的路徑和畫面一樣大，每格都畫太貴。圓角要小，場地的角才不會露出框外
+    const R = 6;
     const corners = [[0, 0, 2], [w, 0, 3], [w, h, 0], [0, h, 1]] as const;
     const cx = (x: number) => (x ? w - R : R);
     const cy = (y: number) => (y ? h - R : R);
-    ctx.beginPath();
-    for (const [x, y, q] of corners) {
-      ctx.moveTo(x, y);
-      ctx.arc(cx(x), cy(y), R, (q * Math.PI) / 2, ((q + 1) * Math.PI) / 2);
-      ctx.closePath();
-    }
-    ctx.fill();
     const beat = last && !fx.reduced ? 1.5 + 1.5 * Math.sin(o.time * 6) : 0;
     const edge = (c: string, t: number) => {
       ctx.fillStyle = ctx.strokeStyle = c;

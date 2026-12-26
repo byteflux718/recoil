@@ -5,6 +5,7 @@ import { buildHtml, cardsHtml } from './app/cards.ts';
 import { Demo, type Rect } from './app/demo.ts';
 import { Haptics } from './app/haptics.ts';
 import { Controls } from './app/input.ts';
+import { levelLayout, type LevelLayout } from './app/level-layout.ts';
 import { SHIP_TEXT, shipsHtml } from './app/hangar.ts';
 import { encodeBackup } from './app/backup.ts';
 import { bestBefore, bestNow, currentStreak, finishDaily, finishEndless, startDaily, UNLOCK, unlocked, unlockedShips, type BestByRules, type Progress } from './app/progress.ts';
@@ -15,6 +16,7 @@ import { ShareCard, type ShareResult } from './app/share.ts';
 import { Sound } from './app/sound/sound.ts';
 import { tensionOf } from './app/sound/tension.ts';
 import { isNewPlayer, loadProgress, loadSettings, saveProgress, saveSettings } from './app/storage.ts';
+import { phrase } from './app/text.ts';
 import { Effects } from './render/effects.ts';
 import { hullSvg } from './render/hulls.ts';
 import { Renderer } from './render/renderer.ts';
@@ -46,7 +48,7 @@ const el = {
   sImg: $<HTMLImageElement>('s-img'), sShare: $('s-share'), sSave: $('s-save'), sStatus: $('s-status'), sText: $<HTMLTextAreaElement>('s-text'), sBack: $('s-back'),
   pick: $('pick'), pickH: $('pick-h'), cards: $('cards'), rOld: $('r-old'), dOld: $('d-old'),
   toMap: $('to-map'), toSettings: $('to-settings'), map: $('map'), mapH: $('map-h'), mapStars: $('map-stars'), mapScroll: $('map-scroll'), mapPath: $('map-path'), mapNote: $('map-note'), mapPrev: $('map-prev'), mapNext: $('map-next'),
-  brief: $('brief-body'), bStart: $('b-start'), bBack: $('b-back'), settings: $('settings'), setBack: $('set-back'), pSettings: $('p-settings'), pLeave: $('p-leave'),
+  brief: $('brief-body'), bStart: $('b-start'), bBack: $('b-back'), settings: $('settings'), setBack: $('set-back'), pSettings: $('p-settings'), pLeave: $('p-leave'), pBuild: $('p-build'),
   vLevel: $('v-level'), vTitle: $('v-h'), vWhy: $('v-why'), vStars: $('v-stars'), vTime: $('v-time'), vUnlock: $('v-unlock'), vMain: $('v-main'), vRetry: $('v-retry'), vMap: $('v-map'), vKeys: $('v-keys'),
   lvStars: $('lv-stars'), lvTime: $('lv-time'), ammo: $('ammo'), xp: $('xp'),
 };
@@ -59,7 +61,7 @@ const sound = new Sound(settings);
 const haptics = new Haptics(settings.haptics);
 const controls = new Controls(el.canvas, el.heavy, () => {
   document.body.classList.toggle('touch', controls.touch);
-  // 關卡替重擊鈕留的位置只有觸控才需要
+  // 關卡替重擊鈕找的位置只有觸控才需要
   if (run.kind === 'level') resize();
 });
 const motion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -311,8 +313,8 @@ function openDaily(which: number, note = ''): void {
   const ship = dayShip(day);
   const top = bestNow(r?.best);
   el.dDate.textContent = dayText(day);
-  el.dNote.textContent = past ? '這天已經過了。還是可以玩，但不算進連續天數。' : note;
-  el.dShip.innerHTML = `${hullSvg(ship)}<span><b>${SHIP_TEXT[ship].name}</b>${SHIP_TEXT[ship].how}</span>`;
+  el.dNote.innerHTML = phrase(past ? '這天已經過了。還是可以玩，但不算進連續天數。' : note);
+  el.dShip.innerHTML = `${hullSvg(ship)}<span><b>${SHIP_TEXT[ship].name}</b>${phrase(SHIP_TEXT[ship].how)}</span>`;
   el.dBest.textContent = top ? fmt.format(top) : '–';
   el.dTries.textContent = String(r?.tries ?? 0);
   el.dStreak.textContent = String(currentStreak(progress, today()));
@@ -381,7 +383,11 @@ function startLevel(l: Level): void {
   layout();
   world = createLevelWorld(l, progress.ship);
   begin();
-  banner(l.name, goalText(l), 1.8);
+  // 這一關的提示只在開場出現一次，之後場地上什麼都不留。還沒上手的人多一行操作
+  const how = progress.games >= 3 ? ''
+    : l.heavy ? (controls.touch ? '被包圍時：按住重擊鈕再放開' : '被包圍時：按住右鍵再放開')
+      : controls.touch ? '按住螢幕拖曳就會開火' : '按住左鍵開火';
+  banner(l.name, goalText(l), how ? 3.4 : 2.6, false, l.hint, how);
 }
 
 /** 新的一局開始，各種模式共用 */
@@ -411,6 +417,7 @@ function pauseGame(): void {
   el.pLeave.textContent = run.kind === 'level' ? '回地圖' : '回主選單';
   // 放開按鍵不代表要開砲
   world.player.wind = 0;
+  el.pBuild.innerHTML = run.kind === 'level' ? buildHtml(world.upgrades) : '';
   setPhase('paused');
   el.resume.focus({ preventScroll: true });
   haptics.stop();
@@ -465,9 +472,9 @@ el.pick.addEventListener('pointermove', (e) => {
   if (e.pointerType === 'mouse') controls.point(e.clientX, e.clientY);
 });
 
-function banner(title: string, sub = '', seconds = 1.3, boss = false): void {
-  el.banner.children[0]!.textContent = title;
-  el.banner.children[1]!.textContent = sub;
+function banner(title: string, sub = '', seconds = 1.3, boss = false, hint = '', how = ''): void {
+  [title, sub, hint, how].forEach((t, i) => (el.banner.children[i]!.innerHTML = phrase(t)));
+  el.banner.classList.remove('dim');
   el.banner.classList.toggle('boss', boss);
   el.banner.classList.add('show');
   bannerT = seconds;
@@ -500,6 +507,7 @@ function showResults(): void {
   el.rBestLabel.textContent = daily ? `當天最佳（${rec?.tries ?? 1} 次）` : '最高分';
   el.rUnlock.textContent = fresh.length ? `${unlockText(fresh)}　去看看` : '';
   el.rScore.textContent = fmt.format(world.score);
+  el.rScore.classList.toggle('long', world.score >= 1e6);
   el.rRecord.textContent = isRecord ? (daily ? '當天新紀錄！' : '新的最高分！') : '';
   el.rOld.textContent = oldLine(best);
   el.rBest.textContent = fmt.format(bestNow(best));
@@ -553,8 +561,8 @@ function stageRect(): Rect {
   return { x: a.x, y: a.y, w: r.width / renderer.scale, h: r.height / renderer.scale };
 }
 
-/** 手機橫向放在場地左邊的關卡資訊要多寬（CSS 像素） */
-const SIDE = 72;
+/** 關卡的版面；其他模式是 null */
+let fit: LevelLayout | null = null;
 /** 依視窗和模式算出場地與縮放 */
 function layout(): void {
   const c = getComputedStyle(probe);
@@ -562,25 +570,27 @@ function layout(): void {
     top: parseFloat(c.paddingTop) || 0, right: parseFloat(c.paddingRight) || 0,
     bottom: parseFloat(c.paddingBottom) || 0, left: parseFloat(c.paddingLeft) || 0,
   };
-  // 關卡的資訊、提示和重擊鈕都放在場地外面：上下固定留空，空間不夠就把場地縮小一點，不蓋住場地
-  const tall = run.kind === 'level' && upright();
-  const roomy = tall || (run.kind === 'level' && innerHeight > 520);
-  if (roomy && run.kind === 'level') {
-    inset.top += tall ? 80 : innerWidth >= 1200 ? 48 : 90;
-    inset.bottom += controls.touch && run.level.heavy ? 62 : 28;
+  fit = run.kind === 'level' ? levelLayout(run.level, innerWidth, innerHeight, inset, controls.touch) : null;
+  const { classList, style } = document.body;
+  classList.toggle('strip', fit?.mode === 'strip');
+  classList.toggle('side', fit?.mode === 'side');
+  classList.toggle('large', (fit?.unit ?? 1) > 1);
+  classList.toggle('heavy-over', fit?.heavy?.over === true);
+  if (fit) {
+    const { heavy, field, bar, unit } = fit;
+    // 開場的字避開船和頭目。直向上下挪，橫向左右挪；都用場地長邊的比例算
+    const { start, w, goal } = (run as { level: Level }).level;
+    const mid = start[0] > w * 0.3;
+    const boss = goal.kind === 'boss';
+    const y = !fit.flip ? 0.42 : boss ? 0.76 : mid ? 0.2 : 0.4;
+    const [x0, x1] = fit.flip ? [0, 1] : boss ? [0.62, 1] : mid ? [0, start[0] / w - 0.07] : [0.2, 1];
+    const px = {
+      '--bar': bar, '--u': unit, '--hx': heavy?.x ?? 0, '--hy': heavy?.y ?? 0, '--hs': heavy?.size ?? 0,
+      '--by': field.y + field.h * y, '--fl': field.x + field.w * x0, '--fr': innerWidth - field.x - field.w * x1,
+    };
+    for (const [k, v] of Object.entries(px)) style.setProperty(k, `${v.toFixed(2)}px`);
   }
-  document.body.classList.toggle('tall-level', tall);
-  document.body.classList.toggle('roomy', roomy);
-  // 手機橫向：左邊湊得出 SIDE 寬就把資訊放在場地旁邊，不夠就蓋在場地上
-  let side = false;
-  if (run.kind === 'level' && !upright() && innerHeight <= 520) {
-    const { w, h } = run.level;
-    const spare = innerWidth - inset.left - inset.right - 16 - ((innerHeight - inset.top - inset.bottom - 16) * w) / h;
-    side = spare >= SIDE;
-    if (side) inset.left += Math.max(0, SIDE * 2 - spare);
-  }
-  document.body.classList.toggle('side', side);
-  renderer.resize(innerWidth, innerHeight, devicePixelRatio || 1, inset);
+  renderer.resize(innerWidth, innerHeight, devicePixelRatio || 1, inset, fit && { ...fit.field, scale: fit.scale, flip: fit.flip });
 }
 
 function resize(): void {
@@ -670,8 +680,11 @@ function updateHud(): void {
   else updateWave();
   // 船飛到資訊下面時讓開；場地外面的資訊不用讓
   const at = renderer.toScreen(p.x, p.y);
-  const outside = document.body.classList.contains('side') || document.body.classList.contains('roomy');
-  el.hud.classList.toggle('faded', !outside && at.y < 143 && at.x < 388);
+  el.hud.classList.toggle('faded', !fit && at.y < 143 && at.x < 388);
+  // 疊在場地上的重擊鈕：船或敵人在下面時幾乎全透明
+  const h = fit?.heavy;
+  const under = (x: number, y: number) => Math.hypot(x - h!.x, y - h!.y) < h!.size / 2 + 18;
+  el.heavy.classList.toggle('see', h?.over === true && (under(at.x, at.y) || world.enemies.some((e) => { const q = renderer.toScreen(e.x, e.y); return under(q.x, q.y); })));
 
   const heavyK = 1 - p.heavyCd / world.gun.heavyCd;
   el.heavy.style.setProperty('--k', heavyK.toFixed(3));
@@ -710,13 +723,8 @@ function planTips(): void {
   const novice = progress.games < 3;
   const { hint } = SHIP_TEXT[world.ship];
   tips = [];
-  if (run.kind === 'level') {
-    const { level: l } = run;
-    if (novice) tip(controls.touch ? '按住螢幕拖曳就會開火' : '按住左鍵開火', 0, 3);
-    tip(l.hint, 0, 5);
-    if (novice && l.heavy) tip(controls.touch ? '被包圍時：按住重擊鈕再放開' : '被包圍時：按住右鍵再放開', 9);
-    return;
-  }
+  // 關卡的提示在開場的橫幅裡
+  if (run.kind === 'level') return;
   if (novice) tip(controls.touch ? '往敵人拖曳開火，船會往反方向飛' : '按住左鍵開火，船會往反方向飛', 0);
   if (hint && progress.plays[world.ship] < 2) tip(hint, 0);
   else if (novice && world.ship === 'comet') tip('輕點只推一小步，按住才會加速', 0);
@@ -734,27 +742,30 @@ function covers(r: DOMRect): boolean {
   if (at(p, 46) || at({ x: p.x + p.vx * 0.3, y: p.y + p.vy * 0.3 }, 30)) return true;
   if (world.enemies.some((e) => at(e, e.r + 10)) || world.warnings.some((m) => at(m, 34)) || world.enemyShots.some((b) => at(b, 12))) return true;
   const s = controls.stick;
-  return s !== null && near(s.ox, s.oy, document.body.classList.contains('roomy') ? 30 : 70);
+  return s !== null && near(s.ox, s.oy, 70);
 }
 
+/** 文字置中時，只算文字真正佔到的範圍 */
+function textRect(of: HTMLElement): DOMRect {
+  const range = document.createRange();
+  range.selectNodeContents(of);
+  return range.getBoundingClientRect();
+}
 let coachText = '';
 function updateCoach(dt: number): void {
   while (tips[0] && tips[0].left <= 0) tips.shift();
   const tip = tips[0];
   let show = false;
   if (tip && phase === 'playing' && world.t >= tip.from && world.t < 28) {
-    if (coachText !== tip.text) el.coach.textContent = coachText = tip.text;
-    // 關卡在場地下方留了位置，只放那裡。其他模式：場地下方有空位（直向的每日挑戰）就放那裡，不然先放上面；都會擋到就先不顯示
+    if (coachText !== tip.text) el.coach.innerHTML = phrase((coachText = tip.text));
+    // 場地下方有空位（直向的每日挑戰）就放那裡，不然先放上面；都會擋到就先不顯示
     const spare = innerHeight - renderer.toScreen(renderer.worldW, renderer.worldH).y;
     const stay = el.coach.classList.contains('low');
-    const order = document.body.classList.contains('roomy') ? [true] : spare > 56 ? [true, false] : el.coach.classList.contains('show') ? [stay, !stay] : [false, true];
+    const order = spare > 56 ? [true, false] : el.coach.classList.contains('show') ? [stay, !stay] : [false, true];
     for (const low of order) {
       el.coach.classList.toggle('low', low);
       if (!low && bannerT > 0) continue;
-      // 文字置中，只算文字真正佔到的範圍
-      const range = document.createRange();
-      range.selectNodeContents(el.coach);
-      show = !covers(range.getBoundingClientRect());
+      show = !covers(textRect(el.coach));
       if (show) break;
     }
     if (show) tip.left -= dt;
@@ -868,6 +879,8 @@ function frame(now: number): void {
   } else {
     updateHud();
     updateCoach(dt);
+    // 開場的字擋到船或敵人就變淡；還沒開始時不用
+    if (fit && bannerT > 0) el.banner.classList.toggle('dim', !hold && covers(textRect(el.banner)));
   }
   // 畫面的素材都好了才輪到音色，開啟速度不受影響
   if (toneIn > 0 && --toneIn === 0 && (!renderer.settled(world) || sound.prepare())) toneIn = 2;
@@ -936,7 +949,7 @@ el.brief.addEventListener('click', (e) => {
   const id = (e.target as Element).closest<HTMLElement>('.ship-pick')?.dataset.ship as ShipId | undefined;
   if (!id) return;
   if (!unlocked(progress, id)) {
-    el.brief.querySelector('.how')!.textContent = `${SHIP_TEXT[id].name}還沒解鎖：${UNLOCK[id].text}`;
+    el.brief.querySelector('.how')!.innerHTML = phrase(`${SHIP_TEXT[id].name}還沒解鎖：${UNLOCK[id].text}`);
     return;
   }
   record((p) => (p.ship = id));
