@@ -1,7 +1,7 @@
 // 用真的瀏覽器玩打包後的單一檔案（用真實滑鼠和觸控輸入，狀態從 #debug 讀）。
 // 用法：npm run e2e -- <desktop|mobile|boss|perf|daily|share|ships|full|hints|feel|first|levels|levels-look|settings|backup|campaign|levels-fit|levels-touch|trial|screens>，截圖存到 artifacts/。
 // 前面加 BROWSER=webkit 就改用 Safari 的核心。
-import { cardLayout, check, endWave, fingers, finish, open, phaseIs, saved, shot, shotLog, state, unwatchShots, watchShots } from './browser.ts';
+import { cardLayout, check, endWave, fingers, finish, open, phaseIs, played, saved, shot, shotLog, state, unwatchShots, watchShots } from './browser.ts';
 
 const part = process.argv[2] ?? 'desktop';
 if (['daily', 'share', 'ships', 'full', 'hints', 'feel'].includes(part)) await import('./e2e-v3.ts');
@@ -131,7 +131,7 @@ else if (part === 'desktop') {
   const o = { x: 130, y: 640 };
   await touch('touchStart', [{ ...o, id: 1 }]);
   await touch('touchMove', [{ x: o.x, y: o.y - 50, id: 1 }]);
-  await p.waitForTimeout(700);
+  await played(p, 0.6);
   let s = await state(p);
   check('往上拖曳，船往下飛', s.vy > 100, { vx: Math.round(s.vx), vy: Math.round(s.vy) });
   let snapped = false;
@@ -149,7 +149,7 @@ else if (part === 'desktop') {
       await p.waitForTimeout(250);
       // touchEnd 列出的是要放開的手指
       await touch('touchEnd', [{ x: 300, y: 400, id: 2 }]);
-      await p.waitForTimeout(80);
+      await played(p, 0.05);
       const h = await state(p);
       check('第二指放開後重擊', h.heavyCd > 0, h.heavyCd);
       await p.setViewportSize({ width: 844, height: 390 });

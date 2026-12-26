@@ -5,7 +5,7 @@ import type { Page } from 'playwright';
 import { LEVELS } from '../src/sim/campaign.ts';
 import { dayShip, dayText, FIRST_DAY } from '../src/sim/daily.ts';
 import { SHIP_IDS } from '../src/sim/ships.ts';
-import { check, ENGINE, finish, open, phaseIs, PHONE, shot, state } from './browser.ts';
+import { check, ENGINE, finish, open, phaseIs, PHONE, reloadWith, shot, state } from './browser.ts';
 
 type G = any;
 const VIEWS: [string, number, number][] = [
@@ -117,8 +117,7 @@ const ALL = { version: 2, games: 40, wave: 6, bosses: 2, dailies: 5, best: { 2: 
 const done = (n: number, stars = [true, true, false]) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`w1-${i + 1}`, { stars, bestTime: 21.4, tries: 3 }]));
 
 async function view([tag, width, height]: [string, number, number]): Promise<void> {
-  // WebKit 在沒有顯示卡的機器上畫 2 倍圖太慢；版面只看 CSS 像素，1 倍就夠
-  const p = await open({ ...PHONE, ...(ENGINE === 'webkit' && { deviceScaleFactor: 1 }), viewport: { width, height } }, 'debug&seed=7', undefined, '2026-12-26T02:00:00Z');
+  const p = await open({ ...PHONE, viewport: { width, height } }, 'debug&seed=7', undefined, '2026-12-26T02:00:00Z');
   p.setDefaultTimeout(ENGINE === 'webkit' ? 25000 : 8000);
   const from = Date.now();
   const wrong: string[] = [];
@@ -140,16 +139,7 @@ async function view([tag, width, height]: [string, number, number]): Promise<voi
     if (snap) await shot(p, `scr-${ENGINE}-${width}x${height}-${name}`);
   };
   /** 換一份存檔重新開啟 */
-  const load = async (data: object, hash = 'debug&seed=7') => {
-    // 剛寫進 localStorage 就重新載入，偶爾會讀到舊的：載入後確認過才往下走
-    for (let i = 0; i < 4; i++) {
-      await p.evaluate(([d, h]) => { localStorage.setItem('recoil.data', d); history.replaceState(null, '', `#${h}`); }, [JSON.stringify(data), hash] as const);
-      await p.reload();
-      await p.waitForFunction(() => (window as G).__recoil);
-      if ((await p.evaluate(() => localStorage.getItem('recoil.data'))) === JSON.stringify(data)) return;
-    }
-    throw new Error('存檔換不過去');
-  };
+  const load = (data: object, hash = 'debug&seed=7') => reloadWith(p, data, hash);
   const g = <T>(f: (x: any) => T, x?: unknown) => p.evaluate(f as (x: any) => T, x);
   const level = (id: string) => g((x) => { const r = (window as G).__recoil; r.startLevel(x); r.world.player.invuln = 99; }, id);
   const over = async () => {

@@ -1,6 +1,6 @@
 // 關卡、第一次開啟、設定和備份的瀏覽器檢查。由 e2e.ts 載入。只檢查介面，不檢查關卡難度。
 import type { Page } from 'playwright';
-import { check, DESKTOP, fingers, finish, LANDSCAPE, look, open, phaseIs, PORTRAIT, saved, shot, state } from './browser.ts';
+import { check, DESKTOP, ENGINE, fingers, finish, LANDSCAPE, look, open, phaseIs, PORTRAIT, reloadWith, saved, shot, state } from './browser.ts';
 
 const part = process.argv[2]!;
 const VIEWS = { desktop: DESKTOP, portrait: PORTRAIT, landscape: LANDSCAPE };
@@ -41,7 +41,7 @@ async function first(): Promise<void> {
   await shot(p, 'first-desktop');
   await p.mouse.move(400, 300);
   await p.mouse.down();
-  await p.waitForTimeout(700);
+  await p.waitForFunction(() => (window as G).__recoil.world.t > 0.3, null, { timeout: 5000 }).catch(() => {});
   await p.mouse.up();
   check('第一槍之後開始', (await state(p)).t > 0.1 && (await status(p)).shots > 0);
   const sound = await p.evaluate(() => { const m = (window as G).__recoil.sound; return { ctx: m.ctx?.state, song: m.music?.want }; });
@@ -119,9 +119,9 @@ async function levels(): Promise<void> {
   await cheat(p, 'win');
   await phaseIs(p, 'verdict');
   const lit: number[] = [];
-  for (let i = 0; i < 16; i++) {
+  for (let i = 0; i < 60 && lit.at(-1) !== 2; i++) {
     lit.push(await p.locator('#v-stars .lit').count());
-    await p.waitForTimeout(120);
+    await p.waitForTimeout(100);
   }
   check('過關的星星依序亮起來', lit[0] === 0 && lit.includes(1) && lit.at(-1) === 2, lit.join(''));
   let s = await saved(p);
@@ -146,12 +146,13 @@ async function levels(): Promise<void> {
   // 失敗後一鍵重來
   for (const how of ['R', '空白鍵', '按鈕'] as const) {
     await cheat(p, 'fail');
-    await phaseIs(p, 'verdict', 5000);
+    await phaseIs(p, 'verdict', 20000);
     if (how === 'R') {
       check('失敗畫面有原因和提示', (await p.textContent('#v-h')) === '沒過關' && (await p.textContent('#v-why'))!.length > 3 && (await p.textContent('#v-main')) === '再試一次');
       await p.keyboard.press('r');
     } else if (how === '空白鍵') {
-      await p.waitForTimeout(400);
+      // 剛出來的一下子不收按鍵；畫面慢的引擎要等久一點
+      await p.waitForTimeout(ENGINE === 'webkit' ? 1500 : 400);
       await p.keyboard.press('Space');
     } else await p.click('#v-main');
     s = await state(p);
@@ -190,7 +191,7 @@ async function levels(): Promise<void> {
   });
   check('橫向的關卡資訊在場地外面', side.資訊右緣 <= side.場地左緣 && side.船在場內, side);
   await cheat(m, 'fail');
-  await phaseIs(m, 'verdict', 5000);
+  await phaseIs(m, 'verdict', 20000);
   await m.waitForTimeout(200);
   await m.tap('#v-main');
   await m.waitForTimeout(400);
@@ -235,8 +236,7 @@ async function levelsLook(): Promise<void> {
     await press('#p-settings');
     await look(p, `lv-settings-paused-${tag}`);
     // 十關全部打開
-    await p.evaluate((d) => localStorage.setItem('recoil.data', JSON.stringify(d)), { ...PLAYED, levels: Object.fromEntries(Array.from({ length: 10 }, (_, i) => [`w1-${i + 1}`, { stars: [true, false, false], bestTime: 50, tries: 1 }])) });
-    await p.reload();
+    await reloadWith(p, { ...PLAYED, levels: Object.fromEntries(Array.from({ length: 10 }, (_, i) => [`w1-${i + 1}`, { stars: [true, false, false], bestTime: 50, tries: 1 }])) });
     await p.evaluate(() => (window as G).__recoil.openBrief('w1-1'));
     const bad: string[] = [];
     let shown = 0;
@@ -330,7 +330,7 @@ async function settings(): Promise<void> {
   await o.close();
 
   // 震動
-  const m = await open(PORTRAIT, 'debug&seed=7', withData(PLAYED, 'window.buzz = []; navigator.vibrate = (x) => { x && window.buzz.push([x].flat()); return true; };'));
+  const m = await open(PORTRAIT, 'debug&seed=7', withData(PLAYED, "window.buzz = []; Object.defineProperty(navigator, 'maxTouchPoints', { value: 5 }); navigator.vibrate = (x) => { x && window.buzz.push([x].flat()); return true; };"));
   const buzz = () => m.evaluate(() => (window as G).buzz.splice(0) as number[][]);
   await m.tap('#start');
   await buzz();
@@ -348,13 +348,8 @@ async function settings(): Promise<void> {
   const hurt = await buzz();
   check('受傷會震，平常開槍不震', shots.length === 0 && hurt.length === 1, { 開槍: shots, 受傷: hurt });
   // 護送關：敵彈真的打中貨艙
-  await m.evaluate(() => {
-    localStorage.setItem('keep', localStorage.getItem('recoil.data')!);
-    const all = JSON.parse(localStorage.getItem('recoil.data')!);
-    all.levels['w1-7'] = { stars: [true, false, false], bestTime: 9, tries: 1 };
-    localStorage.setItem('recoil.data', JSON.stringify(all));
-  });
-  await m.reload();
+  const keep = await saved(m);
+  await reloadWith(m, { ...keep, levels: { ...keep.levels, 'w1-7': { stars: [true, false, false], bestTime: 9, tries: 1 } } });
   await m.evaluate(() => { const g = (window as G).__recoil; g.startLevel('w1-8'); });
   await phaseIs(m, 'playing');
   await buzz();
@@ -364,8 +359,7 @@ async function settings(): Promise<void> {
   await m.waitForTimeout(80);
   const crate = await buzz();
   check('貨艙受傷會震，和自己受傷的震法不同', crate.length === 1 && crate[0]!.length === 3, crate);
-  await m.evaluate(() => localStorage.setItem('recoil.data', localStorage.getItem('keep')!));
-  await m.reload();
+  await reloadWith(m, keep);
   await m.tap('#start');
   await phaseIs(m, 'playing');
   await m.waitForTimeout(400);

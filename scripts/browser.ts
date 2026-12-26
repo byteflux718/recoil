@@ -19,9 +19,17 @@ const browser = await { chromium, webkit }[ENGINE].launch();
 const problems: string[] = [];
 /** isNew：從來沒玩過。不給就當成玩過的人，會停在開始畫面 */
 export async function open({ isNew = false, ...opts }: BrowserContextOptions & { isNew?: boolean }, hash = 'debug&seed=7', init?: () => void, now?: string, url = `${FILE}#${hash}`): Promise<Page> {
-  // WebKit 沒有剪貼簿權限這個選項
-  if (ENGINE === 'webkit') delete opts.permissions;
+  // WebKit 沒有剪貼簿權限這個選項，改用假的剪貼簿，只驗證寫進去的內容。沒有顯示卡的機器畫高解析度太慢，版面只看 CSS 像素，1 倍就夠
+  const clip = ENGINE === 'webkit' && opts.permissions?.some((x) => x.startsWith('clipboard')) === true;
+  if (ENGINE === 'webkit') {
+    delete opts.permissions;
+    opts.deviceScaleFactor = 1;
+  }
   const ctx = await browser.newContext({ locale: 'zh-TW', ...opts });
+  if (clip) await ctx.addInitScript(() => {
+    let text = '';
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (t: string) => void (text = t), readText: async () => text } });
+  });
   if (!isNew) await ctx.addInitScript(() => localStorage.getItem('recoil.plays') ?? localStorage.setItem('recoil.plays', '0'));
   if (init) await ctx.addInitScript(init);
   const page = await ctx.newPage();
@@ -64,6 +72,17 @@ export const PHONE = { hasTouch: true, isMobile: true, deviceScaleFactor: 2 };
 export const PORTRAIT = { ...PHONE, viewport: { width: 390, height: 844 } };
 export const LANDSCAPE = { ...PHONE, viewport: { width: 844, height: 390 } };
 export const DESKTOP = { viewport: { width: 1440, height: 900 } };
+/** 換一份存檔重新開啟。剛寫進 localStorage 就重新載入，偶爾會讀到舊的，所以載入後確認過才往下走 */
+export async function reloadWith(p: Page, data: object, hash?: string): Promise<void> {
+  const text = JSON.stringify(data);
+  for (let i = 0; i < 4; i++) {
+    await p.evaluate(([d, h]) => { localStorage.setItem('recoil.data', d!); if (h) history.replaceState(null, '', `#${h}`); }, [text, hash] as const);
+    await p.reload();
+    await p.waitForFunction(() => (window as any).__recoil);
+    if ((await p.evaluate(() => localStorage.getItem('recoil.data'))) === text) return;
+  }
+  throw new Error('存檔換不過去');
+}
 /** 現在的存檔 */
 export const saved = (p: Page) => p.evaluate(() => JSON.parse(localStorage.getItem('recoil.data') ?? 'null'));
 
@@ -84,6 +103,14 @@ export const state = (p: Page) =>
       inside: pl.x >= 0 && pl.y >= 0 && pl.x <= w.w && pl.y <= w.h,
     };
   });
+/** 等遊戲裡過了幾秒。不看真的時間，畫面慢的引擎也一樣 */
+export const played = (p: Page, seconds: number) =>
+  p.evaluate((s) => new Promise<void>((done) => {
+    const from = (window as any).__recoil.world.t;
+    const end = performance.now() + 8000;
+    const step = (): unknown => ((window as any).__recoil.world.t - from >= s || performance.now() > end ? done() : requestAnimationFrame(step));
+    step();
+  }), seconds);
 export const phaseIs = (p: Page, phase: string, timeout = 60000) =>
   p.waitForFunction((x) => (window as any).__recoil.phase === x, phase, { timeout });
 /** 這一波馬上結束，不用等；清場時補一次升級，下一波開始前就會出卡 */

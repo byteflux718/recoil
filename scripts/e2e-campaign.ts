@@ -9,7 +9,7 @@ import type { Page } from 'playwright';
 import { LEVELS } from '../src/sim/campaign.ts';
 import { pilotBot, SKILL } from '../src/sim/pilot.ts';
 import type { World } from '../src/sim/types.ts';
-import { check, DESKTOP, ENGINE, fingers, finish, layout, open, phaseIs, PHONE, PORTRAIT, saved, shot, state, type Finger } from './browser.ts';
+import { check, DESKTOP, ENGINE, fingers, finish, layout, open, phaseIs, PHONE, reloadWith, PORTRAIT, saved, shot, state, type Finger } from './browser.ts';
 
 type G = any;
 const [part, arg, more] = process.argv.slice(2);
@@ -185,13 +185,7 @@ async function fit(only = ''): Promise<void> {
       let wide = 0;
       let high = 0;
       for (const l of LEVELS) {
-        await p.evaluate((x) => {
-          const d = { version: 2, levels: Object.fromEntries(Array.from({ length: 10 }, (_, i) => [`w1-${i + 1}`, { stars: [true, false, false], bestTime: 50, tries: 1 }])) };
-          localStorage.setItem('recoil.data', JSON.stringify(d));
-          location.hash = 'debug&seed=7';
-          return x;
-        }, l.id);
-        if (l.no === 1) await p.reload();
+        if (l.no === 1) await reloadWith(p, { version: 2, levels: Object.fromEntries(Array.from({ length: 10 }, (_, i) => [`w1-${i + 1}`, { stars: [true, false, false], bestTime: 50, tries: 1 }])) });
         await p.evaluate((x) => {
           const g = (window as G).__recoil;
           g.startLevel(x);

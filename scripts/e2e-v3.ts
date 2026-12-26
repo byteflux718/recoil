@@ -335,7 +335,7 @@ async function ships(): Promise<void> {
   for (let i = 0; i < 2; i++) {
     await endWave(p);
     await phaseIs(p, 'picking');
-    await p.waitForTimeout(350);
+    await p.waitForSelector('#cards.armed');
     await p.keyboard.press('1');
   }
   await p.waitForFunction(() => document.getElementById('banner')!.textContent!.includes('解鎖新飛船：冰壺'));
