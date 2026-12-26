@@ -209,6 +209,8 @@ async function fit(only = ''): Promise<void> {
           });
           else if ((await p.isVisible('#banner.show')) && (await p.textContent('#banner em')) === l.hint) hints++;
           await p.waitForTimeout(120);
+          // 慢的機器也要等到真的畫過，才量得到這一關的字
+          await p.evaluate(() => new Promise((f) => requestAnimationFrame(() => requestAnimationFrame(f))));
           const r = await p.evaluate(() => {
             const g = (window as G).__recoil;
             const a = g.renderer.toScreen(0, 0);

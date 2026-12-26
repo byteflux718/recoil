@@ -582,7 +582,7 @@ function layout(): void {
     const { start, w, goal } = (run as { level: Level }).level;
     const mid = start[0] > w * 0.3;
     const boss = goal.kind === 'boss';
-    const y = !fit.flip ? 0.42 : boss ? 0.76 : mid ? 0.2 : 0.4;
+    const y = !fit.flip ? (field.h < 300 ? 0.39 : 0.42) : boss ? 0.76 : mid ? 0.2 : 0.4;
     const [x0, x1] = fit.flip ? [0, 1] : boss ? [0.62, 1] : mid ? [0, start[0] / w - 0.07] : [0.2, 1];
     const px = {
       '--bar': bar, '--u': unit, '--hx': heavy?.x ?? 0, '--hy': heavy?.y ?? 0, '--hs': heavy?.size ?? 0,

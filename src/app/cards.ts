@@ -40,7 +40,7 @@ export function cardsHtml(offer: CardId[], have: Upgrades, ship: ShipId): string
       const level = isUpgrade(id) && have[id] > 0 ? `<em>第 ${have[id] + 1} 級</em>` : '';
       return `<button type="button" class="card" data-i="${i}">
         <span class="card-icon">${icon(id)}</span>
-        <span class="card-text"><b>${c.name}${level}</b><span class="gain">${phrase(c.gain)}</span><span class="cost">${phrase(c.cost)}</span></span>
+        <span class="card-text"><b>${phrase(c.name)}${level}</b><span class="gain">${phrase(c.gain)}</span><span class="cost">${phrase(c.cost)}</span></span>
         <kbd class="mouse-only">${i + 1}</kbd></button>`;
     })
     .join('');

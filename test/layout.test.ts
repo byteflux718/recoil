@@ -52,8 +52,9 @@ describe('關卡版面', () => {
   });
 });
 
-it('中文標點後面放得下換行點，句尾不放', () => {
-  expect(phrase('按住蓄力，放開才跳一大步。')).toBe('按住蓄力，<wbr>放開才跳一大步。');
-  expect(phrase('彗星、冰壺')).toBe('彗星、<wbr>冰壺');
-  expect(phrase('過關')).toBe('過關');
+it('中文在標點後面分成一塊一塊，標點跟著前面的字', () => {
+  expect(phrase('按住蓄力，放開才跳一大步。')).toBe('<x-p>按住蓄力，</x-p><x-p>放開才跳一大步。</x-p>');
+  expect(phrase('彗星、冰壺')).toBe('<x-p>彗星、</x-p><x-p>冰壺</x-p>');
+  expect(phrase('過關')).toBe('<x-p>過關</x-p>');
+  expect(phrase('')).toBe('');
 });

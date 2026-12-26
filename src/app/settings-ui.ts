@@ -22,7 +22,7 @@ export function progressLines(p: Progress): [string, string][] {
 }
 
 const toggle = (key: keyof Settings, name: string, note: string, more = '') =>
-  `<div class="set-row"><div class="set-text"><b id="set-${key}-l">${name}</b><span class="set-note" id="set-${key}-n">${note}</span>${more}</div>
+  `<div class="set-row"><div class="set-text"><b id="set-${key}-l">${name}</b><span class="set-note" id="set-${key}-n">${phrase(note)}</span>${more}</div>
     <button type="button" class="switch" role="switch" id="set-${key}" data-key="${key}" aria-labelledby="set-${key}-l" aria-describedby="set-${key}-n"><i></i></button></div>`;
 const slider = (key: string, name: string) => `<input type="range" id="set-${key}" data-key="${key}" min="0" max="100" step="5" aria-label="${name}" />`;
 

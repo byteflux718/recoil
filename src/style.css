@@ -48,6 +48,8 @@ html, body {
   touch-action: none;
   /* 放不下時最後的手段：在字中間換行，不要伸出框外 */
   overflow-wrap: break-word;
+  /* 換行時平均分配，最後一行才不會只剩一個字 */
+  text-wrap: balance;
 }
 #game { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; }
 body[data-phase='playing']:not(.touch) #game { cursor: none; }
@@ -239,7 +241,7 @@ button { font-family: inherit; }
 #d-ship { display: flex; align-items: center; gap: 14px; padding: 8px 20px 8px 12px; border: 4px solid var(--out); border-radius: 20px; background: var(--panel); text-align: left; font-size: 17px; font-weight: 600; }
 #d-ship .hull-svg { flex: none; width: 92px; height: 70px; }
 #d-ship b { display: block; font-size: 23px; }
-#d-info { font-size: 16px; font-weight: 600; line-height: 1.5; max-width: 28em; text-wrap: balance; }
+#d-info { font-size: 16px; font-weight: 600; line-height: 1.5; max-width: 28em; }
 #d-left { font-size: 16px; color: var(--dim); font-variant-numeric: tabular-nums; }
 #daily .stats { margin: 4px 0; }
 #ships { gap: 18px; }
@@ -260,9 +262,8 @@ button { font-family: inherit; }
 .ship-text { display: flex; flex-direction: column; gap: 7px; flex: 1; }
 .ship-text b { font-size: 24px; font-weight: 800; }
 .how { font-size: 16px; font-weight: 600; line-height: 1.4; flex: 1; }
-/* 中文只在標點處換行，不把詞切開。Safari 的 keep-all 在中文標點後面也不換行，換行點要靠 app/text.ts 的 phrase() */
-.how, #d-ship, #d-note, .gain, .cost, #coach, #banner, .goal, .hint, #v-stars .why { word-break: keep-all; overflow-wrap: anywhere; }
-#set-compare td { word-break: keep-all; }
+/* 一個短句一塊，中文先在標點處換行。原因見 app/text.ts 的 phrase() */
+x-p { display: inline-block; max-width: 100%; }
 .state { font-size: 17px; font-weight: 800; color: var(--ship); }
 [aria-pressed='true'] .state { color: var(--pop); }
 .lock { font-size: 16px; font-weight: 700; line-height: 1.35; color: var(--pop); }
@@ -296,7 +297,7 @@ button { font-family: inherit; }
 .card-icon svg { display: block; width: 100%; height: 100%; stroke-width: 1.7; }
 .card-text { display: flex; flex-direction: column; gap: 8px; }
 .card b { font-size: 23px; font-weight: 800; }
-.card em { margin-left: 8px; font-size: 15px; font-style: normal; font-weight: 700; color: var(--shard); }
+.card em { display: inline-block; margin: 0 4px 0 8px; font-size: 15px; font-style: normal; font-weight: 700; color: var(--shard); }
 .gain { font-size: 17px; font-weight: 600; line-height: 1.4; }
 .cost { font-size: 16px; font-weight: 600; line-height: 1.4; color: #ffc9b0; }
 .card kbd { position: absolute; top: 12px; left: 14px; font: inherit; font-size: 16px; font-weight: 700; color: var(--dim); }
@@ -514,7 +515,7 @@ input[type='range'].off { opacity: 0.45; }
 .in-game #set-backup { display: none; }
 .in-game .set-cols { grid-template-columns: minmax(0, 1fr); width: min(460px, 100%); }
 #paused .second { min-width: 190px; }
-#r-old, #d-old { font-size: 15px; font-weight: 600; line-height: 1.45; max-width: 34em; color: var(--dim); text-wrap: balance; }
+#r-old, #d-old { font-size: 15px; font-weight: 600; line-height: 1.45; max-width: 34em; color: var(--dim); }
 #r-old:empty, #d-old:empty { display: none; }
 
 /* 直向：倍率和連擊數分兩行，分數到百萬也不會伸到靜音鈕下面 */
@@ -721,9 +722,10 @@ input[type='range'].off { opacity: 0.45; }
   #paused h2 { margin-bottom: 0; font-size: 30px; line-height: 1.15; }
   #paused .primary { padding: 5px 30px 9px; }
   #p-build { max-width: none; }
-  #ships { padding-right: calc(var(--safe-r) + 68px); }
+  #ships { gap: 4px; padding-block: 6px 2px; padding-right: calc(var(--safe-r) + 68px); }
+  #ships h2 { font-size: 22px; line-height: 1.3; }
+  .ship-text { gap: 3px; }
   .ship-card .hull-svg { width: 84px; height: 66px; }
-  .ship-card .how { word-break: normal; text-wrap: balance; }
 }
 /* 又窄又矮的手機橫向 */
 @media (max-width: 700px) and (max-height: 520px) and (orientation: landscape) {
@@ -732,7 +734,6 @@ input[type='range'].off { opacity: 0.45; }
   .ship-card { padding-inline: 3px; }
   .ship-card .hull-svg { width: 80px; height: 62px; }
   .ship-card .how, .ship-card .lock { font-size: 14px; }
-  .ship-card .how { word-break: normal; text-wrap: balance; }
   #brief h2 { font-size: 23px; }
   .ship-picks { width: 100%; gap: 5px; }
   .ship-pick { flex: 1; width: auto; min-width: 0; }
@@ -755,6 +756,7 @@ input[type='range'].off { opacity: 0.45; }
  * --u 是字的單位：手機 1px，大螢幕 1.4px
  */
 body:is(.strip, .side) #banner { inset: var(--by) var(--fr) auto var(--fl); padding: 0 10px; translate: 0 -50%; gap: 6px; }
+@media (max-height: 350px) { body:is(.strip, .side) #banner { gap: 2px; } }
 body:is(.strip, .side) #banner.show.dim { opacity: 0.28; }
 body:is(.strip, .side) #build { display: none; }
 body:is(.strip, .side):not(.large)[data-phase='playing'] #mute { display: none; }

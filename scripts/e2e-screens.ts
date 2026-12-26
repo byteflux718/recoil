@@ -53,6 +53,22 @@ const audit = (p: Page) =>
       range.selectNodeContents(n);
       const box = scrolls(e);
       const lines = [...range.getClientRects()].filter((q) => q.width >= 1);
+      // 換行換得不好看：標點被擠到行首，或同一句的最後一行只剩一兩個字
+      if (lines.length >= 2 && /[\u4e00-\u9fff]/.test(n.data)) {
+        const rows: string[] = [];
+        let y = -99;
+        for (let i = 0; i < n.length; i++) {
+          range.setStart(n, i);
+          range.setEnd(n, i + 1);
+          const q = range.getBoundingClientRect();
+          if (q.width < 1) continue;
+          if (Math.abs(q.top - y) > size * 0.6) { rows.push(''); y = q.top; }
+          rows[rows.length - 1] += n.data[i];
+        }
+        range.selectNodeContents(n);
+        if (rows.slice(1).some((w) => /^[，。、：；！？）]/.test(w.trim()))) bad.add(`標點在行首：${rows.join('/')}`);
+        if (rows.length > 1 && rows.at(-1)!.replace(/[^\u4e00-\u9fff\w]/g, '').length < 2) bad.add(`最後一行只剩一個字：${rows.join('/')}`);
+      }
       if (lines.length >= 3 && Math.max(...lines.map((q) => q.width)) < size * 2.3) bad.add(`被擠成直排：${t}`);
       for (const q of range.getClientRects()) {
         if (q.width < 1) continue;
@@ -101,8 +117,9 @@ const ALL = { version: 2, games: 40, wave: 6, bosses: 2, dailies: 5, best: { 2: 
 const done = (n: number, stars = [true, true, false]) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`w1-${i + 1}`, { stars, bestTime: 21.4, tries: 3 }]));
 
 async function view([tag, width, height]: [string, number, number]): Promise<void> {
-  const p = await open({ ...PHONE, viewport: { width, height } }, 'debug&seed=7', undefined, '2026-12-26T02:00:00Z');
-  p.setDefaultTimeout(8000);
+  // WebKit 在沒有顯示卡的機器上畫 2 倍圖太慢；版面只看 CSS 像素，1 倍就夠
+  const p = await open({ ...PHONE, ...(ENGINE === 'webkit' && { deviceScaleFactor: 1 }), viewport: { width, height } }, 'debug&seed=7', undefined, '2026-12-26T02:00:00Z');
+  p.setDefaultTimeout(ENGINE === 'webkit' ? 25000 : 8000);
   const from = Date.now();
   const wrong: string[] = [];
   let looked = 0;
