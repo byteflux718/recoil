@@ -1,6 +1,6 @@
 // 關卡、第一次開啟、設定和備份的瀏覽器檢查。由 e2e.ts 載入。只檢查介面，不檢查關卡難度。
 import type { Page } from 'playwright';
-import { check, DESKTOP, finish, LANDSCAPE, look, open, phaseIs, PORTRAIT, saved, shot, state } from './browser.ts';
+import { check, DESKTOP, fingers, finish, LANDSCAPE, look, open, phaseIs, PORTRAIT, saved, shot, state } from './browser.ts';
 
 const part = process.argv[2]!;
 const VIEWS = { desktop: DESKTOP, portrait: PORTRAIT, landscape: LANDSCAPE };
@@ -36,7 +36,8 @@ async function first(): Promise<void> {
   check('第一次開啟直接進第 1 關', s.phase === 'playing' && (await status(p)).level.id === 'w1-1');
   await p.waitForTimeout(1200);
   s = await state(p);
-  check('還沒開槍前世界停住，畫面上有教學', s.t === 0 && (await p.isVisible('#coach.show')) && (await p.textContent('#coach'))!.includes('左鍵'), { t: s.t, 文字: await p.textContent('#coach') });
+  const banner = (await p.textContent('#banner'))!;
+  check('還沒開槍前世界停住，畫面上有教學', s.t === 0 && (await p.isVisible('#banner.show')) && ['往反方向開槍', '左鍵'].every((t) => banner.includes(t)), { t: s.t, 文字: banner });
   await shot(p, 'first-desktop');
   await p.mouse.move(400, 300);
   await p.mouse.down();
@@ -55,7 +56,7 @@ async function first(): Promise<void> {
   const m = await open({ ...PORTRAIT, isNew: true }, 'debug');
   await m.waitForTimeout(900);
   await shot(m, 'first-portrait');
-  check('手機第一次開啟的教學寫拖曳', (await m.textContent('#coach'))!.includes('拖曳') && (await state(m)).t === 0);
+  check('手機第一次開啟的教學寫拖曳', (await m.isVisible('#banner.show')) && (await m.textContent('#banner'))!.includes('拖曳') && (await state(m)).t === 0);
   await m.close();
   const d = await open({ ...DESKTOP, isNew: true }, 'debug&daily=2027-01-10', undefined, '2027-01-10T04:00:00Z');
   check('朋友分享的每日連結仍然打開那天', (await state(d)).phase === 'daily');
@@ -197,7 +198,7 @@ async function levels(): Promise<void> {
   await m.close();
 }
 
-/** 每個新畫面在三種尺寸的版面，加上十關開頭的提示不能擋到船和資訊 */
+/** 每個新畫面在三種尺寸的版面，加上十關開場的字不能擋到船和資訊 */
 async function levelsLook(): Promise<void> {
   await Promise.all(Object.entries(VIEWS).map(async ([tag, view]) => {
     const p = await open(view, 'debug&seed=7', withData(PLAYED));
@@ -242,9 +243,9 @@ async function levelsLook(): Promise<void> {
     for (let n = 1; n <= 10; n++) {
       await p.evaluate((x) => { const g = (window as G).__recoil; g.startLevel(x); }, `w1-${n}`);
       if ((await status(p))?.level.no !== n) bad.push(`第 ${n} 關打不開`);
-      await p.waitForTimeout(2300);
+      await p.waitForTimeout(700);
       const r = await p.evaluate(() => {
-        const c = document.getElementById('coach')!;
+        const c = document.getElementById('banner')!;
         const hud = [...document.querySelectorAll('#hull i,#lv-stars,#ammo,#xp,#wave-name,#wave .bar,#tools button,#heavy')].map((e) => ({ id: e.id || e.parentElement!.id, b: e.getBoundingClientRect() })).filter((h) => h.b.width > 0);
         const hit = (a: DOMRect, b: DOMRect) => a.left < b.right - 1 && a.right > b.left + 1 && a.top < b.bottom - 1 && a.bottom > b.top + 1;
         const out: string[] = [];
@@ -267,7 +268,7 @@ async function levelsLook(): Promise<void> {
       if (r.on) shown++;
       bad.push(...r.out.map((x) => `第 ${n} 關 ${x}`));
     }
-    check(`關卡裡的資訊和提示互不遮擋 ${tag}`, bad.length === 0 && shown >= 4, { 看到提示的關卡: shown, bad });
+    check(`關卡裡的資訊和提示互不遮擋 ${tag}`, bad.length === 0 && shown === 10, { 看到提示的關卡: shown, bad });
     await p.close();
   }));
 }
@@ -335,8 +336,7 @@ async function settings(): Promise<void> {
   await buzz();
   await m.waitForTimeout(400);
   const emit = (type: string) => m.evaluate((x) => { const g = (window as G).__recoil; g.world.enemies.length = 0; const w = g.world; if (x === 'hurt') { w.player.invuln = 0; w.zones.push({ x: w.player.x, y: w.player.y, r: 200, t: 0.02, dur: 1 }); } }, type);
-  const cdp = await m.context().newCDPSession(m);
-  const touch = (type: string, pts: { x: number; y: number; id: number }[]) => cdp.send('Input.dispatchTouchEvent', { type: type as 'touchStart', touchPoints: pts });
+  const touch = await fingers(m);
   await touch('touchStart', [{ x: 150, y: 600, id: 1 }]);
   await touch('touchMove', [{ x: 150, y: 540, id: 1 }]);
   await m.waitForTimeout(900);

@@ -3,7 +3,7 @@ import { aimBot, playGame, randomBot, randomPick, skilledBot } from '../src/sim/
 import { createWorld } from '../src/sim/world.ts';
 
 /**
- * 彗星在一般模式的對照：改成經驗值升級後重新錄製（撿碎片升級、碎片變多、自動玩家會去撿）。場地、種子、時間、分數、擊殺、波次、最高連擊、選過的卡。
+ * 彗星在無盡模式的對照：改成經驗值升級後重新錄製（撿碎片升級、碎片變多、自動玩家會去撿）。場地、種子、時間、分數、擊殺、波次、最高連擊、選過的卡。
  * 數字變了代表規則或手感變了；若是故意的，重錄並在提交訊息說明。
  */
 const BASELINE: [number, number, number, number, number, number, number, number, string][] = [

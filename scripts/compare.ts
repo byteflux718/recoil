@@ -176,7 +176,7 @@ async function screen(p: Page, ui: string, name: string): Promise<void> {
     await p.waitForTimeout(600);
     if (name.includes('card')) {
       const src = await p.getAttribute('#s-img', 'src');
-      await p.setViewportSize({ width: 1080, height: 1080 });
+      await p.setViewportSize({ width: 1080, height: 1350 });
       await p.setContent(`<body style="margin:0"><img src="${src}" width="1080">`);
       await p.waitForTimeout(150);
     }

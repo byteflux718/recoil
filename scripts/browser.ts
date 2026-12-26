@@ -1,7 +1,7 @@
 // 瀏覽器測試共用的工具：開打包後的單一檔案、讀狀態、截圖、收集錯誤與網路請求。
 import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { chromium, type BrowserContextOptions, type Page } from 'playwright';
+import { chromium, webkit, type BrowserContextOptions, type Page } from 'playwright';
 
 const FILE = `file://${resolve('dist/index.html')}`;
 const OUT = 'artifacts';
@@ -13,10 +13,14 @@ export const check = (name: string, ok: boolean, info: unknown = '') => {
   console.log(`${ok ? '通過' : '失敗'}  ${name}  ${info === '' ? '' : JSON.stringify(info)}`);
 };
 
-const browser = await chromium.launch();
+/** BROWSER=webkit 用 Safari 的核心跑同一套檢查。它和真的 iPhone 仍不一樣：字型、網址列、多指觸控都不同 */
+export const ENGINE = process.env.BROWSER === 'webkit' ? 'webkit' : 'chromium';
+const browser = await { chromium, webkit }[ENGINE].launch();
 const problems: string[] = [];
 /** isNew：從來沒玩過。不給就當成玩過的人，會停在開始畫面 */
 export async function open({ isNew = false, ...opts }: BrowserContextOptions & { isNew?: boolean }, hash = 'debug&seed=7', init?: () => void, now?: string, url = `${FILE}#${hash}`): Promise<Page> {
+  // WebKit 沒有剪貼簿權限這個選項
+  if (ENGINE === 'webkit') delete opts.permissions;
   const ctx = await browser.newContext({ locale: 'zh-TW', ...opts });
   if (!isNew) await ctx.addInitScript(() => localStorage.getItem('recoil.plays') ?? localStorage.setItem('recoil.plays', '0'));
   if (init) await ctx.addInitScript(init);
@@ -30,6 +34,30 @@ export async function open({ isNew = false, ...opts }: BrowserContextOptions & {
   if (now) await page.clock.setFixedTime(new Date(now));
   await page.goto(url);
   return page;
+}
+
+export interface Finger { x: number; y: number; id: number }
+/**
+ * 多指觸控。Chromium 走 CDP，是瀏覽器真正的觸控輸入；WebKit 沒有這種介面，
+ * 改成在手指底下的元素發出 pointer 事件，之後的事件都送給同一個元素（等於 pointer capture）。
+ */
+export async function fingers(p: Page): Promise<(type: 'touchStart' | 'touchMove' | 'touchEnd', points: Finger[]) => Promise<unknown>> {
+  if (ENGINE === 'chromium') {
+    const cdp = await p.context().newCDPSession(p);
+    return (type, touchPoints) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
+  }
+  return (type, points) => p.evaluate(([kind, list]) => {
+    const held = ((window as any).held ??= new Map<number, Element>()) as Map<number, Element>;
+    for (const { x, y, id } of list) {
+      const fresh = kind === 'touchStart' && !held.has(id);
+      if (fresh) held.set(id, document.elementFromPoint(x, y) ?? document.body);
+      const at = held.get(id);
+      if (!at || (kind === 'touchStart' && !fresh)) continue;
+      const name = { touchStart: 'pointerdown', touchMove: 'pointermove', touchEnd: 'pointerup' }[kind];
+      at.dispatchEvent(new PointerEvent(name, { bubbles: true, cancelable: true, pointerId: id + 100, pointerType: 'touch', isPrimary: id === 1, clientX: x, clientY: y, buttons: kind === 'touchEnd' ? 0 : 1 }));
+      if (kind === 'touchEnd') held.delete(id);
+    }
+  }, [type, points] as const);
 }
 
 export const PHONE = { hasTouch: true, isMobile: true, deviceScaleFactor: 2 };

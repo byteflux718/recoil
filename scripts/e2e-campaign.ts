@@ -1,17 +1,17 @@
 // 整套關卡的瀏覽器檢查。由 e2e.ts 載入。
 //   campaign <touch|mouse> [自動玩家種子]  （SKILL=普通 換程度，SIZE=390x664 換螢幕，LAST=2 只打到第 2 關） 全新玩家從第 1 關一路打到第 10 關：真的滑鼠或觸控、正常速度、正常血量，只從 #debug 讀狀態
-//   levels-fit                              十關在各種螢幕大小下，資訊、按鈕、提示都不蓋到場地
+//   levels-fit                              十關在各種螢幕大小下，資訊和按鈕不蓋到場地；疊在場地上的重擊鈕不蓋到終點；場地夠大
+//   levels-touch                            手機直向：重擊鈕旁邊開火、拖過按鈕、兩指一起按都不會誤觸
 //   trial <正式版.html>                      正式版和這一版放在同一個網域，存檔互不影響
 import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
-import type { CDPSession, Page } from 'playwright';
+import type { Page } from 'playwright';
 import { LEVELS } from '../src/sim/campaign.ts';
 import { pilotBot, SKILL } from '../src/sim/pilot.ts';
 import type { World } from '../src/sim/types.ts';
-import { check, DESKTOP, finish, layout, open, phaseIs, PHONE, PORTRAIT, saved, shot, state } from './browser.ts';
+import { check, DESKTOP, ENGINE, fingers, finish, layout, open, phaseIs, PHONE, PORTRAIT, saved, shot, state, type Finger } from './browser.ts';
 
 type G = any;
-type Pt = { x: number; y: number; id: number };
 const [part, arg, more] = process.argv.slice(2);
 /** 每一關最能看出點子的時刻，截圖用 */
 const AT = [2.5, 6, 5, 2.2, 13, 7, 1.6, 12, 9, 14];
@@ -24,27 +24,28 @@ const read = (p: Page) => p.evaluate(() => {
   return { phase: g.phase as string, w, flip: g.renderer.flip as boolean, ship: { x, y }, heavy: { x: b.x + b.width / 2, y: b.y + b.height / 2 }, view: { w: innerWidth, h: innerHeight } };
 });
 
-interface Played { win: boolean; why: string; time: number; hurts: number; stars: string; picks: number }
+interface Played { win: boolean; why: string; time: number; hurts: number; stars: string; picks: number; stuck: boolean }
 /** 用真的輸入玩一關到結算。snap 是要截圖的遊戲時間 */
-async function play(p: Page, cdp: CDPSession, touchMode: boolean, seed: number, snap?: { at: number; name: string }): Promise<Played> {
+async function play(p: Page, touch: Awaited<ReturnType<typeof fingers>>, touchMode: boolean, seed: number, snap?: { at: number; name: string }): Promise<Played> {
   const [react, wobble] = SKILL[(process.env.SKILL ?? '熟練') as keyof typeof SKILL];
   const bot = pilotBot(seed, react, wobble);
-  const touch = (type: string, touchPoints: Pt[]) => cdp.send('Input.dispatchTouchEvent', { type: type as 'touchStart', touchPoints });
   let down = false;
-  let last: Pt = { x: 0, y: 0, id: 1 };
+  let last: Finger = { x: 0, y: 0, id: 1 };
   let picks = 0;
   let next = 0;
+  let stuck = false;
+  let seen = false;
   const t0 = Date.now();
   for (;;) {
     const s = await read(p);
-    if (Date.now() - t0 > 240000) throw new Error(`四分鐘還沒結束：${s.phase} ${s.w.t}`);
+    if (Date.now() - t0 > (ENGINE === 'webkit' ? 400000 : 240000)) throw new Error(`四分鐘還沒結束：${s.phase} ${s.w.t}`);
     const o = { x: s.view.w / 2, y: s.view.h * 0.8 };
     if (s.phase === 'verdict' || s.phase === 'dying' || s.phase === 'picking') {
       if (down) await (touchMode ? touch('touchEnd', [last]) : p.mouse.up());
       down = false;
       if (s.phase === 'verdict') {
         const r = s.w.course.result;
-        return { win: r.win, why: r.text, time: +r.time.toFixed(1), hurts: r.hurts, stars: r.stars.map((x: boolean) => (x ? '★' : '☆')).join(''), picks };
+        return { win: r.win, why: r.text, time: +r.time.toFixed(1), hurts: r.hurts, stars: r.stars.map((x: boolean) => (x ? '★' : '☆')).join(''), picks, stuck };
       }
       if (s.phase === 'picking') {
         await p.waitForSelector('#cards.armed');
@@ -56,6 +57,11 @@ async function play(p: Page, cdp: CDPSession, touchMode: boolean, seed: number, 
       continue;
     }
     if (s.phase !== 'playing') throw new Error(`玩到一半變成 ${s.phase}`);
+    if (!seen && s.w.t > 4.5) {
+      // 開場的字過了就要完全不見，變淡也不行
+      seen = true;
+      stuck = await p.evaluate(() => Number(getComputedStyle(document.getElementById('banner')!).opacity) > 0);
+    }
     // 第一次開啟時世界停著，等第一槍
     const i = bot(s.w as unknown as World);
     if (s.w.t === 0) i.fire = true;
@@ -97,9 +103,10 @@ async function campaign(input: string, seed: number): Promise<void> {
   const press = (sel: string) => (touchMode ? p.tap(sel) : p.click(sel));
   const [width, height] = (process.env.SIZE ?? '').split('x').map(Number);
   const until = Number(process.env.LAST ?? LEVELS.length);
-  const tag = `${input}${process.env.SIZE ? `-${process.env.SIZE}` : ''}`;
-  const p = await open({ ...(touchMode ? PORTRAIT : DESKTOP), ...(width && height ? { viewport: { width, height } } : {}), isNew: true }, 'debug');
-  const cdp = await p.context().newCDPSession(p);
+  // 測試用的 WebKit 沒有硬體加速，兩倍解析度一秒只有五格
+  const tag = `${ENGINE === 'webkit' ? 'webkit-' : ''}${input}${process.env.SIZE ? `-${process.env.SIZE}` : ''}`;
+  const p = await open({ ...(touchMode ? PORTRAIT : DESKTOP), ...(width && height ? { viewport: { width, height } } : {}), ...(ENGINE === 'webkit' ? { deviceScaleFactor: 1 } : {}), isNew: true }, 'debug');
+  const touch = await fingers(p);
   const first = await read(p);
   check('全新玩家直接在第 1 關，等第一槍', first.phase === 'playing' && first.w.course.level.id === 'w1-1' && first.w.t === 0);
   const rows: string[] = [];
@@ -110,7 +117,7 @@ async function campaign(input: string, seed: number): Promise<void> {
     let r: Played;
     let tries = 0;
     do {
-      r = await play(p, cdp, touchMode, seed + l.no * 31 + tries * 7, tries ? undefined : { at: AT[l.no - 1]!, name });
+      r = await play(p, touch, touchMode, seed + l.no * 31 + tries * 7, tries ? undefined : { at: AT[l.no - 1]!, name });
       tries++;
       game += r.time;
       rows.push(`第 ${l.no} 關 第 ${tries} 次 ${r.win ? '過關' : `沒過（${r.why}）`} ${r.time} 秒 ${r.stars} 受傷 ${r.hurts} 選卡 ${r.picks}`);
@@ -121,6 +128,7 @@ async function campaign(input: string, seed: number): Promise<void> {
       }
     } while (!r.win && tries < 15);
     check(`第 ${l.no} 關過關`, r.win, { 試了幾次: tries });
+    check(`第 ${l.no} 關開場的字沒有留在場上`, !r.stuck);
     if (!r.win) break;
     await p.waitForTimeout(1700);
     if (l.no === 1 || l.no === 10) await shot(p, `${name}-win`);
@@ -154,16 +162,19 @@ async function campaign(input: string, seed: number): Promise<void> {
   check('十關都過了，地圖和存檔一致', LEVELS.every((l) => s.levels[l.id]?.stars[0]) && (await p.locator('.node.locked').count()) === 0, { 星星: await p.textContent('#map-stars'), 遊戲秒數: Math.round(game), 實際秒數: Math.round((Date.now() - from) / 1000) });
 }
 
-/** 十關 × 各種螢幕：資訊、按鈕、提示和場地的框互不重疊；也看血量加滿、強化一堆時 */
-async function fit(): Promise<void> {
+/** 十關 × 各種螢幕：資訊、按鈕和場地的框互不重疊；也看血量加滿、強化一堆時 */
+/** 場地至少要佔畫面多寬（%） */
+const WIDE: Record<string, number> = { '367×646': 88, '430×745': 87.5, '390×664': 85.5, '390×844': 97, '430×932': 97 };
+async function fit(only = ''): Promise<void> {
   const phone = (w: number, h: number) => ({ ...PHONE, viewport: { width: w, height: h } });
   const views: [string, object][] = [
     // 390×664、360×640 是手機瀏覽器有網址列和工具列時真正剩下的大小
-    ['360×640', phone(360, 640)], ['390×664', phone(390, 664)], ['390×844', phone(390, 844)], ['412×839', phone(412, 839)], ['320×568', phone(320, 568)],
+    ['360×640', phone(360, 640)], ['367×646', phone(367, 646)], ['390×664', phone(390, 664)], ['390×844', phone(390, 844)], ['412×839', phone(412, 839)], ['320×568', phone(320, 568)],
+    ['430×745', phone(430, 745)], ['430×932', phone(430, 932)], ['橫向 568×320', phone(568, 320)], ['橫向 664×390', phone(664, 390)], ['橫向 844×390', phone(844, 390)], ['橫向 932×430', phone(932, 430)],
     ['平板直向 768×1024', phone(768, 1024)], ['平板橫向 1024×768', phone(1024, 768)],
     ['1280×720', { viewport: { width: 1280, height: 720 } }], ['1440×900', DESKTOP], ['1920×950', { viewport: { width: 1920, height: 950 } }],
   ];
-  const queue = [...views];
+  const queue = views.filter(([t]) => t.includes(only));
   const one = async (): Promise<void> => {
     for (let v = queue.shift(); v; v = queue.shift()) {
       const [tag, view] = v;
@@ -171,6 +182,8 @@ async function fit(): Promise<void> {
       const bad: string[] = [];
       let hints = 0;
       let scale = 0;
+      let wide = 0;
+      let high = 0;
       for (const l of LEVELS) {
         await p.evaluate((x) => {
           const d = { version: 2, levels: Object.fromEntries(Array.from({ length: 10 }, (_, i) => [`w1-${i + 1}`, { stars: [true, false, false], bestTime: 50, tries: 1 }])) };
@@ -194,7 +207,7 @@ async function fit(): Promise<void> {
               w.picked = ['scatter', 'ricochet', 'tail', 'mine', 'trail', 'hull', 'scatter', 'hull'];
             }
           });
-          else await p.waitForFunction(() => document.getElementById('coach')!.classList.contains('show'), undefined, { timeout: 2500 }).then(() => hints++, () => {});
+          else if ((await p.isVisible('#banner.show')) && (await p.textContent('#banner em')) === l.hint) hints++;
           await p.waitForTimeout(120);
           const r = await p.evaluate(() => {
             const g = (window as G).__recoil;
@@ -202,30 +215,33 @@ async function fit(): Promise<void> {
             const b = g.renderer.toScreen(g.world.w, g.world.h);
             const field = { left: Math.min(a.x, b.x), top: Math.min(a.y, b.y), right: Math.max(a.x, b.x), bottom: Math.max(a.y, b.y) };
             const list = [...document.querySelectorAll('#hull i,#lv-stars .star,#lv-time,#ammo b,#xp b,#xp .bar,#build .chip,#wave-name,#wave .bar,#tools button,#heavy')]
-              .map((e) => { const q = document.createRange(); q.selectNodeContents(e); return { id: e.closest('[id]')!.id, b: e.id === 'wave-name' ? q.getBoundingClientRect() : e.getBoundingClientRect() }; });
-            const c = document.getElementById('coach')!;
-            if (c.classList.contains('show')) {
-              const q = document.createRange();
-              q.selectNodeContents(c);
-              list.push({ id: 'coach', b: q.getBoundingClientRect() });
-            }
+              .map((e) => { const q = document.createRange(); q.selectNodeContents(e); if (e.id !== 'wave-name') return { id: e.closest('[id]')!.id, b: e.getBoundingClientRect() as DOMRect | { left: number; top: number; right: number; bottom: number; width: number } }; const r = q.getBoundingClientRect(); const air = parseFloat(getComputedStyle(e).fontSize) * 0.22; return { id: 'wave-name', b: { left: r.left, right: r.right, width: r.width, top: r.top + air, bottom: r.bottom - air } }; });
             const see = list.filter((h) => h.b.width > 0);
             type R = { left: number; top: number; right: number; bottom: number };
             const hit = (m: R, n: R) => m.left < n.right - 1 && m.right > n.left + 1 && m.top < n.bottom - 1 && m.bottom > n.top + 1;
             const out: string[] = [];
             for (const [i, h] of see.entries()) {
-              if (hit(h.b, field)) out.push(`${h.id} 蓋到場地`);
+              const over = document.body.classList.contains('heavy-over') && h.id === 'heavy';
+              if (hit(h.b, field) && !over) out.push(`${h.id} 蓋到場地`);
               if (h.b.left < 0 || h.b.top < 0 || h.b.right > innerWidth + 0.5 || h.b.bottom > innerHeight + 0.5) out.push(`${h.id} 出界`);
               for (const k of see.slice(i + 1)) if (k.id !== h.id && hit(h.b, k.b)) out.push(`${h.id}/${k.id}`);
             }
-            return { out: [...new Set(out)], scale: g.renderer.scale as number };
+            // 終點和重擊鈕：兩個圓不能碰到
+            const { goal } = g.world.course.level;
+            const end = goal.kind === 'exit' ? [goal.x, goal.y] : goal.kind === 'escort' ? goal.path.at(-1) : null;
+            const heavy = document.getElementById('heavy')!.getBoundingClientRect();
+            if (end && heavy.width) {
+              const q = g.renderer.toScreen(end[0], end[1]);
+              if (Math.hypot(q.x - heavy.x - heavy.width / 2, q.y - heavy.y - heavy.height / 2) < heavy.width / 2 + 40 * g.renderer.scale) out.push('重擊鈕蓋到終點');
+            }
+            return { out: [...new Set(out)], scale: g.renderer.scale as number, wide: (100 * (field.right - field.left)) / innerWidth, high: (100 * (field.bottom - field.top)) / innerHeight };
           });
-          scale = r.scale;
+          ({ scale, wide, high } = r);
           bad.push(...r.out.map((x) => `第 ${l.no} 關${full ? '（全滿）' : ''} ${x}`));
           if (full && [3, 4, 10].includes(l.no)) await shot(p, `fit-${tag.replace(/[^\d×]/g, '')}-${l.no}`);
         }
       }
-      check(`關卡版面 ${tag}`, bad.length === 0 && hints === 10, { 看到提示的關卡: hints, 場地縮放: +scale.toFixed(3), bad: bad.slice(0, 12) });
+      check(`關卡版面 ${tag}`, bad.length === 0 && hints === 10 && Math.max(wide, high) >= 84 && wide >= (WIDE[tag] ?? 0), { 看到提示的關卡: hints, 場地縮放: +scale.toFixed(3), 佔畫面寬: `${wide.toFixed(1)}%`, 佔畫面高: `${high.toFixed(1)}%`, bad: bad.slice(0, 12) });
       if ('isMobile' in view) {
         // 無盡模式：分數到百萬、連擊三位數，也不能伸到按鈕或波次下面
         await p.evaluate(() => (document.getElementById('start') as HTMLElement).click());
@@ -248,7 +264,7 @@ async function fit(): Promise<void> {
           await p.evaluate((x) => (window as G).__recoil.openBrief(x), l.id);
           const h = await p.evaluate(() => { const q = document.createRange(); const g = document.querySelector('.goal')!; q.selectNodeContents(g); return { lines: Math.round(q.getBoundingClientRect().height / parseFloat(getComputedStyle(g).fontSize) / 1.6), over: g.scrollWidth > g.clientWidth + 1 }; });
           const t = await layout(p);
-          if (h.over || h.lines > 1) wrap.push(`第 ${l.no} 關 ${JSON.stringify(h)}`);
+          if (h.over || (h.lines > 1 && !tag.startsWith('橫向'))) wrap.push(`第 ${l.no} 關 ${JSON.stringify(h)}`);
           // 很矮的畫面可以捲動，只看左右和重疊
           wrap.push(...t.bad.filter((b) => !b.startsWith('超出')).map((b) => `第 ${l.no} 關 ${b}`));
           if (l.no === 4) await shot(p, `fit-${tag.replace(/[^\d×]/g, '')}-brief`);
@@ -259,6 +275,68 @@ async function fit(): Promise<void> {
     }
   };
   await Promise.all([one(), one()]);
+}
+
+/** 重擊鈕疊在場地上時，手指不會誤觸 */
+async function noSlip(): Promise<void> {
+  const all = Object.fromEntries(LEVELS.map((l) => [l.id, { stars: [true, false, false], bestTime: 50, tries: 1 }]));
+  const save = `localStorage.setItem('recoil.data', ${JSON.stringify(JSON.stringify({ version: 2, games: 9, levels: all }))})`;
+  for (const id of ['w1-6', 'w1-3']) {
+    const p = await open({ ...PHONE, viewport: { width: 367, height: 646 } }, 'debug&seed=7', new Function(save) as () => void);
+    const touch = await fingers(p);
+    const start = async () => {
+      await p.evaluate((x) => { const g = (window as G).__recoil; g.startLevel(x); g.world.player.invuln = 99; }, id);
+      await p.waitForTimeout(500);
+    };
+    await start();
+    const info = await read(p);
+    const side = info.heavy.x < 367 / 2 ? 1 : -1;
+    const now = () => p.evaluate(() => { const { player: q, course: c } = (window as G).__recoil.world; return { 蓄力: q.charging as boolean, 冷卻: q.heavyCd as number, 槍數: c.shots as number, phase: (window as G).__recoil.phase as string }; });
+    // 1. 從按鈕的方框角落（圓形外面）開始拖：是開火，不是重擊
+    const corner = { x: info.heavy.x + side * 27, y: info.heavy.y - 27, id: 1 };
+    await touch('touchStart', [corner]);
+    await touch('touchMove', [{ ...corner, y: corner.y - 45 }]);
+    await p.waitForTimeout(350);
+    let s = await now();
+    check(`${id} 緊貼重擊鈕旁邊開火，不會變成重擊`, !s.蓄力 && s.冷卻 === 0 && s.槍數 > 0, s);
+    // 2. 按著開火的手指拖過按鈕再放開
+    await touch('touchMove', [{ x: info.heavy.x, y: info.heavy.y, id: 1 }]);
+    await p.waitForTimeout(200);
+    const mid = await now();
+    await touch('touchEnd', [{ x: info.heavy.x, y: info.heavy.y, id: 1 }]);
+    await p.waitForTimeout(150);
+    s = await now();
+    check(`${id} 開火的手指拖過重擊鈕、在上面放開，都不會重擊`, !mid.蓄力 && !s.蓄力 && s.冷卻 === 0, { mid, s });
+    // 3. 一指開火、另一指按重擊鈕
+    await start();
+    const far = { x: 367 / 2 + side * 60, y: 430, id: 1 };
+    const btn = { ...info.heavy, id: 2 };
+    await touch('touchStart', [far]);
+    await touch('touchMove', [{ ...far, y: 380 }]);
+    await p.waitForTimeout(200);
+    await touch('touchStart', [{ ...far, y: 380 }, btn]);
+    await p.waitForTimeout(250);
+    const hold = await now();
+    await touch('touchEnd', [btn]);
+    await p.waitForTimeout(120);
+    s = await now();
+    check(`${id} 第二指按重擊鈕，放開才擊發`, hold.蓄力 && s.冷卻 > 0 && !s.蓄力, { hold, s });
+    const shots = s.槍數;
+    // 看遊戲裡有沒有再開槍，不看過了幾毫秒：機器慢的時候一秒只有幾格
+    await p.waitForFunction((n) => (window as G).__recoil.world.course.shots > n, shots, { timeout: 5000 }).catch(() => {});
+    s = await now();
+    check(`${id} 重擊之後，第一指的開火沒有斷`, s.槍數 > shots, { 前: shots, 後: s.槍數 });
+    await touch('touchEnd', [{ ...far, y: 380 }]);
+    // 4. 場地右上角往內一點開始拖，不會按到暫停
+    const top = await p.evaluate(() => { const g = (window as G).__recoil; return g.renderer.toScreen(g.renderer.flip ? 0 : g.world.w, g.renderer.flip ? g.world.h : 0); });
+    await touch('touchStart', [{ x: top.x - 14, y: top.y + 14, id: 1 }]);
+    await touch('touchEnd', [{ x: top.x - 14, y: top.y + 14, id: 1 }]);
+    await p.waitForTimeout(100);
+    check(`${id} 在場地右上角開火不會按到暫停`, (await now()).phase === 'playing');
+    await p.tap('#pause');
+    check(`${id} 暫停鈕按得到`, (await now()).phase === 'paused');
+    await p.close();
+  }
 }
 
 /** 正式版在 /，這一版在 /batch1/：同一個瀏覽器來回開 */
@@ -272,7 +350,7 @@ async function trial(official: string): Promise<void> {
   await new Promise<void>((f) => server.listen(PORT, '127.0.0.1', f));
   const at = (path: string) => `http://127.0.0.1:${PORT}${path}#debug`;
   const p = await open({ ...DESKTOP, isNew: true }, 'debug', undefined, undefined, at('/'));
-  const cdp = await p.context().newCDPSession(p);
+  const touch = await fingers(p);
   const go = async (path: string) => { await p.goto('about:blank'); await p.goto(at(path)); };
   const keys = () => p.evaluate(() => Object.fromEntries(['save', 'best', 'plays', 'muted'].map((k) => [k, localStorage.getItem(`recoil.${k}`)])));
   /** 正式版畫面上看得到的東西 */
@@ -362,7 +440,7 @@ async function trial(official: string): Promise<void> {
     let r: Played;
     let n = 0;
     do {
-      r = await play(p, cdp, false, 50 + l.no + n);
+      r = await play(p, touch, false, 50 + l.no + n);
       if (!r.win) await p.click('#v-main');
     } while (!r.win && ++n < 6);
     check(`試玩版打完第 ${l.no} 關`, r.win, r);
@@ -399,6 +477,7 @@ async function trial(official: string): Promise<void> {
 }
 
 if (part === 'campaign') await campaign(arg ?? 'mouse', Number(more ?? 3));
-else if (part === 'levels-fit') await fit();
+else if (part === 'levels-fit') await fit(arg);
+else if (part === 'levels-touch') await noSlip();
 else await trial(arg ?? 'artifacts/base/main.html');
 await finish();

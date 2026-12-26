@@ -24,6 +24,8 @@
 
 世界 1「漂流帶」有 10 關，每關一個點子：清光敵人、撐過時間、飛到出口、護送、限制子彈、頭目。地形有牆、反彈牆、尖刺、箱子、風、傳送門。過關一顆星，另外兩顆看沒受傷、時間、子彈數或碎片；三顆分開累積，不必一次拿齊。失敗後按一下就重來。有些關卡限制子彈、不能重擊或不能升級，開始前會寫。設計、解法和怎麼加關卡見 `docs/LEVELS.md`。
 
+場地會盡量放大，資訊只佔上面一條細條；手機橫向改放在場地左邊。每關的提示只在開場出現一次。手機放不下時，重擊鈕半透明疊在場地上，會避開出口和終點，所以有的關卡在左邊。拿過的強化和靜音鈕在暫停畫面。
+
 ### 飛船
 
 | 飛船 | 操作方式 | 解鎖條件 |
@@ -45,7 +47,7 @@
 
 ### 分享
 
-結算畫面按「分享成績」會在瀏覽器裡畫一張成績圖，不上傳。手機開系統分享；不支援時下載圖片並複製文字。每日挑戰的連結是 `#daily=2026-12-25` 這種格式，日期無效時會改開今天的。
+結算畫面按「分享成績」會在瀏覽器裡畫一張 1080×1350 的成績圖，不上傳。手機開系統分享；不支援時下載圖片並複製文字。每日挑戰的連結是 `#daily=2026-12-25` 這種格式，日期無效時會改開今天的。
 
 ### 強化
 
@@ -89,7 +91,7 @@ npm run build      # 產生單一檔案 dist/index.html
 npm test           # 規則測試
 npm run typecheck
 npm run balance -- desktop   # 自動玩家跑很多局，另有 mobile、cards（比較強化）、ships（比較飛船）、daily（每日挑戰）
-npm run e2e -- desktop   # 用真的瀏覽器操作一遍，另有 mobile、boss、perf、daily、share、ships，hints（提示位置）、feel（冰壺與重錘），first（第一次開啟和舊存檔）、levels、levels-look（關卡流程和版面）、settings、backup（設定和備份）、levels-fit（十關在各種螢幕大小的版面）、trial 舊版.html（新舊版放在同一個網域時存檔互不影響），以及不快轉的完整一局 `full touch puck` 和從第 1 關打到第 10 關 `campaign touch`；要先 build
+npm run e2e -- desktop   # 用真的瀏覽器操作一遍，另有 mobile、boss、perf、daily、share、ships，hints（提示位置）、feel（冰壺與重錘），first（第一次開啟和舊存檔）、levels、levels-look（關卡流程和版面）、settings、backup（設定和備份）、levels-fit（十關在各種螢幕大小的版面）、levels-touch（重擊鈕不會誤觸）、screens（所有畫面在各種手機大小的文字有沒有溢出或重疊）、trial 舊版.html（新舊版放在同一個網域時存檔互不影響），以及不快轉的完整一局 `full touch puck` 和從第 1 關打到第 10 關 `campaign touch`；要先 build。前面加 `BROWSER=webkit` 就改用 Safari 的核心跑，斷行規則和 Chromium 不同，改介面文字後兩種都要跑 `screens`
 node scripts/soundcheck.ts sfx 舊版.html   # 每個音效蓋不蓋得過連射，可以和舊版比
 node scripts/soundcheck.ts music          # 把三首音樂和一局混音錄成 WAV，檢查接縫、破音和響度
 node scripts/soundcheck.ts levels         # 照操作紀錄打每一關，連音效和音樂錄下來
@@ -110,7 +112,7 @@ npm run dev        # 開發伺服器
   - `campaign.ts` 是介面唯一要讀的關卡入口；`levels.ts` 資料格式，`world1.ts` 10 關的內容，`course.ts` 目標與勝負，`terrain.ts` 地形碰撞和敵人找路。`pilot.ts` 是驗證關卡用的自動玩家，遊戲不會載入。
 - `src/render/`：Canvas 繪圖，粗線卡通風格。只讀遊戲狀態和事件。船、敵人、背景都是用程式畫的向量圖，沒有外部圖檔；美術規範、各檔案的分工和檢查工具見 `docs/ART.md`。
 - `src/app/`：輸入、強化卡、選船、開始畫面示範，`scorecard.ts` 成績圖，`share.ts` 分享。
-  - `campaign-data.ts` 是介面取用關卡規則的唯一入口；`campaign-ui.ts` 地圖、開始前、結算的內容。
+  - `campaign-data.ts` 是介面取用關卡規則的唯一入口；`campaign-ui.ts` 地圖、開始前、結算的內容；`level-layout.ts` 算場地、細條和重擊鈕放哪裡；`text.ts` 中文的換行點。
   - `sound/`：`sound.ts` 音效和總開關，`score.ts` 三首曲子的樂譜，`synth.ts` 樂器音色，`music.ts` 排程和加層，`tension.ts` 算戰況多緊張。沒有音檔，全部即時合成。
   - `settings.ts`、`settings-ui.ts` 設定，`haptics.ts` 手機震動。
   - `progress.ts` 進度的格式、升級和解鎖，`storage.ts` 讀寫，`backup.ts` 備份碼。

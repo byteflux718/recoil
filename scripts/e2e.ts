@@ -1,11 +1,13 @@
 // 用真的瀏覽器玩打包後的單一檔案（用真實滑鼠和觸控輸入，狀態從 #debug 讀）。
-// 用法：npm run e2e -- <desktop|mobile|boss|perf|daily|share|ships|full|hints|feel|first|levels|levels-look|settings|backup|campaign|levels-fit|trial>，截圖存到 artifacts/。
-import { cardLayout, check, endWave, finish, open, phaseIs, saved, shot, shotLog, state, unwatchShots, watchShots } from './browser.ts';
+// 用法：npm run e2e -- <desktop|mobile|boss|perf|daily|share|ships|full|hints|feel|first|levels|levels-look|settings|backup|campaign|levels-fit|levels-touch|trial|screens>，截圖存到 artifacts/。
+// 前面加 BROWSER=webkit 就改用 Safari 的核心。
+import { cardLayout, check, endWave, fingers, finish, open, phaseIs, saved, shot, shotLog, state, unwatchShots, watchShots } from './browser.ts';
 
 const part = process.argv[2] ?? 'desktop';
 if (['daily', 'share', 'ships', 'full', 'hints', 'feel'].includes(part)) await import('./e2e-v3.ts');
 else if (['first', 'levels', 'levels-look', 'settings', 'backup'].includes(part)) await import('./e2e-levels.ts');
-else if (['campaign', 'levels-fit', 'trial'].includes(part)) await import('./e2e-campaign.ts');
+else if (['campaign', 'levels-fit', 'levels-touch', 'trial'].includes(part)) await import('./e2e-campaign.ts');
+else if (part === 'screens') await import('./e2e-screens.ts');
 else if (part === 'desktop') {
   const p = await open({ viewport: { width: 1440, height: 900 } });
   await p.waitForTimeout(1500);
@@ -125,9 +127,7 @@ else if (part === 'desktop') {
   await shot(p, 'portrait-title');
   await p.tap('#start');
   await phaseIs(p, 'playing');
-  const cdp = await p.context().newCDPSession(p);
-  const touch = (type: string, pts: { x: number; y: number; id: number }[]) =>
-    cdp.send('Input.dispatchTouchEvent', { type: type as 'touchStart', touchPoints: pts });
+  const touch = await fingers(p);
   const o = { x: 130, y: 640 };
   await touch('touchStart', [{ ...o, id: 1 }]);
   await touch('touchMove', [{ x: o.x, y: o.y - 50, id: 1 }]);
@@ -147,7 +147,7 @@ else if (part === 'desktop') {
       await p.waitForFunction(() => (window as any).__recoil.world.player.heavyCd === 0);
       await touch('touchStart', [hold, { x: 300, y: 400, id: 2 }]);
       await p.waitForTimeout(250);
-      // CDP 的 touchEnd 列出的是要放開的手指
+      // touchEnd 列出的是要放開的手指
       await touch('touchEnd', [{ x: 300, y: 400, id: 2 }]);
       await p.waitForTimeout(80);
       const h = await state(p);

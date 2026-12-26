@@ -5,7 +5,7 @@ import { skilledBot } from '../src/sim/bots.ts';
 import { DAILY_ARENA, dayShip, dayText, parseDay } from '../src/sim/daily.ts';
 import { SHIP_IDS } from '../src/sim/ships.ts';
 import type { World } from '../src/sim/types.ts';
-import { check, DESKTOP, endWave, finish, LANDSCAPE, look, open, phaseIs, PORTRAIT, saved, shot, shotLog, state, watchShots } from './browser.ts';
+import { check, DESKTOP, endWave, fingers, finish, LANDSCAPE, look, open, phaseIs, PORTRAIT, saved, shot, shotLog, state, watchShots } from './browser.ts';
 
 const part = process.argv[2]!;
 
@@ -41,7 +41,7 @@ async function daily(): Promise<void> {
   await die(p);
   let s = await saved(p);
   check('跨過換日，成績算在開始那天', s.days['2026-12-27']?.tries === 1 && !s.days['2026-12-28'] && s.streak === 1 && s.dailies === 1, s);
-  check('每日成績不影響一般模式最高分', (await saved(p)).best[3] === undefined);
+  check('每日成績不影響無盡模式最高分', (await saved(p)).best[3] === undefined);
   await look(p, 'daily-desktop-results');
   await p.waitForTimeout(400);
   await p.keyboard.press('Space');
@@ -71,8 +71,8 @@ async function daily(): Promise<void> {
   const flip = await old.evaluate(() => { const g = (window as any).__recoil; return { flip: g.renderer.flip, scale: g.renderer.scale, w: g.world.w, ship: g.world.ship }; });
   check('直向時同一個場地轉置顯示', flip.flip && flip.w === DAILY_ARENA.w && flip.ship === dayShip(parseDay('2027-01-05')!), flip);
   await old.waitForTimeout(1200);
-  const cdp = await old.context().newCDPSession(old);
-  const touch = (type: string, x: number, y: number) => cdp.send('Input.dispatchTouchEvent', { type: type as 'touchStart', touchPoints: [{ x, y, id: 1 }] });
+  const finger = await fingers(old);
+  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', x: number, y: number) => finger(type, [{ x, y, id: 1 }]);
   // 拖曳前後比，而且趁敵人還沒靠近：被撞到會橫移，就看不出方向
   const a = await state(old);
   await touch('touchStart', 150, 700);
@@ -178,8 +178,8 @@ async function hints(only: string, onlyShip?: string): Promise<void> {
 async function feel(): Promise<void> {
   const p = await open(PORTRAIT, 'debug&seed=7', withSave({ ...ALL, ship: 'puck' }));
   await p.tap('#start');
-  let cdp = await p.context().newCDPSession(p);
-  const touch = (type: string, x: number, y: number) => cdp.send('Input.dispatchTouchEvent', { type: type as 'touchStart', touchPoints: [{ x, y, id: 1 }] });
+  let finger = await fingers(p);
+  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', x: number, y: number) => finger(type, [{ x, y, id: 1 }]);
   await p.waitForTimeout(700);
   await touch('touchStart', 150, 690);
   await touch('touchMove', 150, 640);
@@ -199,7 +199,7 @@ async function feel(): Promise<void> {
 
   const h = await open(PORTRAIT, 'debug&seed=7', withSave({ ...ALL, ship: 'hammer' }));
   await h.tap('#start');
-  cdp = await h.context().newCDPSession(h);
+  finger = await fingers(h);
   await h.waitForTimeout(700);
   await touch('touchStart', 150, 690);
   await touch('touchMove', 190, 660);
@@ -255,7 +255,7 @@ async function share(): Promise<void> {
   const [file] = await Promise.all([d.waitForEvent('download'), d.click('#s-save')]);
   await file.saveAs('artifacts/scorecard-daily.png');
   const png = readFileSync('artifacts/scorecard-daily.png');
-  check('下載到 1080×1080 的 PNG', png.toString('latin1', 1, 4) === 'PNG' && png.readUInt32BE(16) === 1080 && png.readUInt32BE(20) === 1080, { 名稱: file.suggestedFilename(), KB: Math.round(png.length / 1024) });
+  check('下載到 1080×1350 的 PNG', png.toString('latin1', 1, 4) === 'PNG' && png.readUInt32BE(16) === 1080 && png.readUInt32BE(20) === 1350, { 名稱: file.suggestedFilename(), KB: Math.round(png.length / 1024) });
   await d.waitForFunction(() => document.getElementById('s-status')!.textContent !== '');
   const clip = await d.evaluate(() => navigator.clipboard.readText());
   check('文字已複製，含分數和當天連結', clip.includes('128,') && clip.includes('https://byteflux718.github.io/recoil/#daily=2027-01-10'), { clip, 狀態: await d.textContent('#s-status') });
@@ -363,8 +363,8 @@ async function ships(): Promise<void> {
   await look(m, 'landscape-title');
   await m.setViewportSize({ width: 390, height: 844 });
   await m.tap('#start');
-  const cdp = await m.context().newCDPSession(m);
-  const touch = (type: string, x: number, y: number) => cdp.send('Input.dispatchTouchEvent', { type: type as 'touchStart', touchPoints: [{ x, y, id: 1 }] });
+  const finger = await fingers(m);
+  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', x: number, y: number) => finger(type, [{ x, y, id: 1 }]);
   await m.waitForTimeout(500);
   await touch('touchStart', 120, 640);
   await touch('touchMove', 170, 640);
@@ -416,10 +416,8 @@ async function full(input: string, what: string, seed: number, stopAtBoss: boole
   const go = day === null ? '#start' : '#d-start';
   await (touchMode ? p.tap(go) : p.click(go));
   await phaseIs(p, 'playing');
-  const cdp = await p.context().newCDPSession(p);
+  const touch = await fingers(p);
   const o = { x: 195, y: 700 };
-  type Pt = { x: number; y: number; id: number };
-  const touch = (type: string, touchPoints: Pt[]) => cdp.send('Input.dispatchTouchEvent', { type: type as 'touchStart', touchPoints });
   const bot = skilledBot(seed, 0, 0.05);
   let down = false;
   let last = { x: o.x, y: o.y, id: 1 };
